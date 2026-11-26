@@ -6,7 +6,20 @@ import { parseFlows } from '../flows/flow-parse';
 import { validateFlows } from '../flows/flow-validate';
 import { buildFlowLayoutKeys } from '../flows/flow-fingerprint';
 import { isRecord } from '../flows/flow-markdown';
-import { approve, baselinePath, buildReview, ensureBaseline } from '../model/change-store';
+import {
+  ApproveError,
+  approveAll,
+  approveTargets,
+  baselinePath,
+  buildReview,
+  createFeedback,
+  ensureBaseline,
+  FeedbackInputError,
+  isFeedbackId,
+  parseApproveTargets,
+  parseFeedbackInput,
+  removeFeedback,
+} from '../model/change-store';
 import { exportModel } from '../generators/export-model';
 import type { ViewState } from '../generators/app';
 import { slugify } from '../router/agents';
@@ -53,6 +66,7 @@ function isSameOrigin(req: Request): boolean {
 }
 
 const MAX_EXPORT_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_REVIEW_BODY_BYTES = 256 * 1024;
 
 // Counts bytes as they arrive, so a chunked body with no content-length cannot be buffered past the cap.
 async function readTextCapped(req: Request, maxBytes: number): Promise<string | null> {
@@ -150,9 +164,60 @@ export function serveCommand(modelsDir: string, opts: { port?: number } = {}): S
           return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'POST' } });
         }
         if (!isSameOrigin(req) || !isLocalHost(req)) return new Response('Forbidden', { status: 403 });
-        const counts = await approve(modelsDir);
+        const text = await readTextCapped(req, MAX_REVIEW_BODY_BYTES);
+        if (text === null) return new Response('Approve request over 256 KB', { status: 413 });
+        let body: unknown = {};
+        if (text.trim() !== '') {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            return new Response('Approve request is not valid JSON', { status: 400 });
+          }
+        }
+        const targets = parseApproveTargets(body);
+        if (targets === null) return new Response('Approve request needs { entities?, nodes?, diagrams? }', { status: 400 });
+        try {
+          const counts = targets === 'all' ? await approveAll(modelsDir) : await approveTargets(modelsDir, targets);
+          broadcast('model-changed');
+          return Response.json(counts);
+        } catch (err) {
+          if (err instanceof ApproveError) return new Response(err.message, { status: 400 });
+          throw err;
+        }
+      },
+      '/api/feedback': async (req: Request) => {
+        if (req.method !== 'POST') {
+          return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'POST' } });
+        }
+        if (!isSameOrigin(req) || !isLocalHost(req)) return new Response('Forbidden', { status: 403 });
+        const text = await readTextCapped(req, MAX_REVIEW_BODY_BYTES);
+        if (text === null) return new Response('Feedback request over 256 KB', { status: 413 });
+        let body: unknown;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return new Response('Feedback request is not valid JSON', { status: 400 });
+        }
+        const input = parseFeedbackInput(body);
+        if (input === null) return new Response('Feedback request needs { kind: comment | reject, target, body }', { status: 400 });
+        try {
+          const id = await createFeedback(modelsDir, input);
+          broadcast('model-changed');
+          return Response.json({ id }, { status: 201 });
+        } catch (err) {
+          if (err instanceof FeedbackInputError) return new Response(err.message, { status: 400 });
+          throw err;
+        }
+      },
+      '/api/feedback/:id': async (req: Request & { params: { id: string } }) => {
+        if (req.method !== 'DELETE') {
+          return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'DELETE' } });
+        }
+        if (!isSameOrigin(req) || !isLocalHost(req)) return new Response('Forbidden', { status: 403 });
+        if (!isFeedbackId(req.params.id)) return new Response('Feedback ids are 8 lowercase hex characters', { status: 400 });
+        if (!(await removeFeedback(modelsDir, req.params.id))) return new Response('Not found', { status: 404 });
         broadcast('model-changed');
-        return Response.json(counts);
+        return new Response(null, { status: 204 });
       },
       '/api/export': async (req: Request) => {
         if (req.method !== 'POST') {

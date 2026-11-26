@@ -1,9 +1,33 @@
 import { join } from 'path';
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { parseModels, type Model } from './parse';
 import { parseFlows } from '../flows/flow-parse';
-import { crossCheck, diffSnapshots, parseChangeNote, type ChangeReview, type ModelSnapshot } from './change-review';
+import {
+  canonical,
+  crossCheck,
+  displayDiagramPath,
+  flattenDiagrams,
+  diffSnapshots,
+  itemKey,
+  itemOnTarget,
+  parseChangeNote,
+  resolveDiagramPath,
+  touchesEntity,
+  type ApprovedTargets,
+  type ChangeItem,
+  type ChangeNote,
+  type ChangeReview,
+  type Feedback,
+  type FeedbackTarget,
+  type ModelSnapshot,
+} from './change-review';
+import { isRecord } from '../flows/flow-markdown';
+import { ApproveError, patchBaseline, withRemovedDescendants, type ApproveTargets } from './baseline-patch';
+import { feedbackProblem, FeedbackInputError, isMissing, loadFeedback, targetLabel, writeFeedback, type FeedbackInput } from './feedback-store';
+
+export { ApproveError, parseApproveTargets, type ApproveTargets } from './baseline-patch';
+export { FeedbackInputError, isFeedbackId, parseFeedbackInput, removeFeedback, targetLabel, type FeedbackInput } from './feedback-store';
 
 const IGNATIUS_DIR = '.ignatius';
 
@@ -13,10 +37,6 @@ export function baselinePath(modelDir: string): string {
 
 function changesDir(modelDir: string): string {
   return join(modelDir, IGNATIUS_DIR, 'changes');
-}
-
-function isMissing(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
 }
 
 /** Ensure `<model>/.gitignore` lists `.ignatius/`, creating the file or appending the line as needed. */
@@ -92,6 +112,81 @@ export async function ensureBaseline(modelDir: string, current?: ModelSnapshot):
   return loading;
 }
 
+// seen.json is read-modify-written by serve's reviews and by approvals; one chain per model folder keeps either from overwriting the other.
+const seenLocks = new Map<string, Promise<unknown>>();
+
+function exclusive<T>(modelDir: string, task: () => Promise<T>): Promise<T> {
+  const run = (seenLocks.get(modelDir) ?? Promise.resolve()).then(task);
+  seenLocks.set(modelDir, run.catch(() => undefined));
+  return run;
+}
+
+/** What serve has seen of the pending items: when each first appeared, and the targets approved piecemeal since the last full approve. */
+type SeenState = { items: Record<string, string>; approved: ApprovedTargets };
+
+function seenPath(modelDir: string): string {
+  return join(modelDir, IGNATIUS_DIR, 'seen.json');
+}
+
+function readApprovedNodes(value: unknown): ApprovedTargets['nodes'] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(entry => {
+    if (!isRecord(entry) || typeof entry['diagramPath'] !== 'string') return [];
+    return [typeof entry['node'] === 'string' ? { diagramPath: entry['diagramPath'], node: entry['node'] } : { diagramPath: entry['diagramPath'] }];
+  });
+}
+
+/** The stored state; a missing or unreadable file reads as empty, since stamps only ever date items. */
+async function readSeen(modelDir: string): Promise<SeenState> {
+  const empty: SeenState = { items: {}, approved: { entities: [], nodes: [] } };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(seenPath(modelDir), 'utf8'));
+  } catch (err) {
+    if (isMissing(err) || err instanceof SyntaxError) return empty;
+    throw err;
+  }
+  if (!isRecord(parsed) || parsed['version'] !== 1 || !isRecord(parsed['items'])) return empty;
+  const items = Object.fromEntries(Object.entries(parsed['items']).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  const approved = isRecord(parsed['approved']) ? parsed['approved'] : {};
+  const entities = Array.isArray(approved['entities']) ? approved['entities'].filter((e): e is string => typeof e === 'string') : [];
+  return { items, approved: { entities, nodes: readApprovedNodes(approved['nodes']) } };
+}
+
+async function writeSeen(modelDir: string, state: SeenState): Promise<void> {
+  await mkdir(join(modelDir, IGNATIUS_DIR), { recursive: true });
+  const path = seenPath(modelDir);
+  const temp = path + '.' + randomUUID() + '.tmp';
+  await writeFile(temp, JSON.stringify({ version: 1, items: state.items, approved: state.approved }));
+  await rename(temp, path);
+}
+
+/** The mtime of the file an item's change was made in, when the item has one. */
+async function sourceTime(modelDir: string, item: ChangeItem, current: ModelSnapshot, baseline: ModelSnapshot): Promise<string | null> {
+  if (item.scope === 'flow') return null;
+  const entity = item.scope === 'relationship' ? item.source : item.entity;
+  const node = current.model.nodes.find(n => n.id === entity) ?? baseline.model.nodes.find(n => n.id === entity);
+  if (node?.sourcePath === undefined) return null;
+  try {
+    return (await stat(join(modelDir, node.sourcePath))).mtime.toISOString();
+  } catch (err) {
+    if (isMissing(err)) return null;
+    throw err;
+  }
+}
+
+/** New items take their source file's mtime when `fromSource`, else now. */
+async function stampItems(modelDir: string, items: ChangeItem[], current: ModelSnapshot, baseline: ModelSnapshot, fromSource: boolean): Promise<{ stored: SeenState; stamped: SeenState }> {
+  const stored = await readSeen(modelDir);
+  const now = new Date().toISOString();
+  const stamps: Record<string, string> = {};
+  for (const item of items) {
+    const key = itemKey(item);
+    stamps[key] = stored.items[key] ?? (fromSource ? await sourceTime(modelDir, item, current, baseline) : null) ?? now;
+  }
+  return { stored, stamped: { items: stamps, approved: stored.approved } };
+}
+
 async function noteFiles(modelDir: string): Promise<string[]> {
   try {
     const entries = await readdir(changesDir(modelDir), { withFileTypes: true });
@@ -104,25 +199,62 @@ async function noteFiles(modelDir: string): Promise<string[]> {
 
 async function loadNotes(modelDir: string): Promise<ReturnType<typeof parseChangeNote>[]> {
   const files = (await noteFiles(modelDir)).filter(file => file.endsWith('.md'));
-  return Promise.all(files.map(async file => parseChangeNote(file, await readFile(join(changesDir(modelDir), file), 'utf8'))));
+  return Promise.all(
+    files.map(async file => {
+      const path = join(changesDir(modelDir), file);
+      return parseChangeNote(file, await readFile(path, 'utf8'), (await stat(path)).mtime.toISOString());
+    }),
+  );
 }
 
-/** The change review of the current parse against the baseline, writing the baseline first if absent. */
+/** The change review of the current parse against the baseline, writing the baseline and seen.json first when they are absent or stale. */
 export async function buildReview(modelDir: string, model?: Model): Promise<ChangeReview> {
   const current = await currentSnapshot(modelDir, model);
   const baseline = await ensureBaseline(modelDir, current);
-  return reviewAgainst(modelDir, baseline, current);
+  return reviewAgainst(modelDir, baseline, current, true);
 }
 
-async function reviewAgainst(modelDir: string, baseline: ModelSnapshot, current: ModelSnapshot): Promise<ChangeReview> {
-  return crossCheck(diffSnapshots(baseline, current), await loadNotes(modelDir), baseline.model);
+async function reviewAgainst(modelDir: string, baseline: ModelSnapshot, current: ModelSnapshot, persist: boolean): Promise<ChangeReview> {
+  const items = diffSnapshots(baseline, current);
+  const { stamped } = persist
+    ? await exclusive(modelDir, async () => {
+        const result = await stampItems(modelDir, items, current, baseline, true);
+        if (canonical(result.stored) !== canonical(result.stamped)) await writeSeen(modelDir, result.stamped);
+        return result;
+      })
+    : await stampItems(modelDir, items, current, baseline, false);
+
+  const parsedNotes = await loadNotes(modelDir);
+  const notes = parsedNotes.filter((note): note is ChangeNote => !('error' in note));
+  const { feedback, feedbackErrors } = await loadFeedback(modelDir, notes);
+  const review = crossCheck(items, parsedNotes, baseline.model, {
+    approved: stamped.approved,
+    seenAt: new Map(Object.entries(stamped.items)),
+    rejected: feedback.filter(f => f.kind === 'reject').map(f => f.target),
+  });
+  return { ...review, feedback, feedbackErrors };
 }
 
 /** The review against the stored baseline, never writing one; null when none is stored or it is unreadable, which serve would replace. */
 export async function readReview(modelDir: string, model?: Model): Promise<ChangeReview | null> {
   const baseline = await readBaseline(modelDir);
   if (!baseline) return null;
-  return reviewAgainst(modelDir, baseline, await currentSnapshot(modelDir, model));
+  return reviewAgainst(modelDir, baseline, await currentSnapshot(modelDir, model), false);
+}
+
+/** Feedback and the notes that address it, without touching the baseline. */
+export async function openFeedback(modelDir: string): Promise<{ feedback: Feedback[]; feedbackErrors: { file: string; error: string }[] }> {
+  const notes = (await loadNotes(modelDir)).filter((note): note is ChangeNote => !('error' in note));
+  return loadFeedback(modelDir, notes);
+}
+
+/** Record viewer feedback; a FeedbackInputError says why it was refused. Returns the new id. */
+export async function createFeedback(modelDir: string, input: FeedbackInput): Promise<string> {
+  const current = await currentSnapshot(modelDir);
+  const baseline = await ensureBaseline(modelDir, current);
+  const problem = feedbackProblem(input, current, diffSnapshots(baseline, current));
+  if (problem !== null) throw new FeedbackInputError(problem);
+  return writeFeedback(modelDir, input);
 }
 
 /** Accept the current parse as the baseline and delete every change note. */
@@ -133,5 +265,99 @@ export async function approve(modelDir: string): Promise<{ items: number; notes:
   const files = await noteFiles(modelDir);
   await Promise.all(files.map(file => rm(join(changesDir(modelDir), file))));
   await writeBaseline(modelDir, current);
+  await exclusive(modelDir, () => rm(seenPath(modelDir), { force: true }));
   return { items, notes: files.filter(file => file.endsWith('.md')).length };
+}
+
+/** True when the note names something and nothing it names still has a pending item. */
+function namesAllResolved(note: ChangeNote, items: ChangeItem[]): boolean {
+  const entities = Object.keys(note.entities);
+  const flows = Object.entries(note.flows);
+  if (entities.length + flows.length === 0) return false;
+  const entityPending = entities.some(entity => items.some(item => touchesEntity(item, entity)));
+  const flowPending = flows.some(([diagram, nodes]) =>
+    items.some(item => item.scope === 'flow' && item.diagram === diagram && (item.node === undefined || nodes.length === 0 || nodes.includes(item.node))),
+  );
+  return !entityPending && !flowPending;
+}
+
+/**
+ * Approve only the named entities, flow nodes, and diagrams (diagram paths may be typed without the derived
+ * levels); notes whose names are all resolved are deleted. Throws ApproveError, writing nothing, for an unknown
+ * target or a patch that would approve anything else.
+ */
+export async function approveTargets(modelDir: string, targets: ApproveTargets, held: ReadonlySet<string> = new Set()): Promise<{ items: number; notes: number }> {
+  const current = await currentSnapshot(modelDir);
+  const baseline = await ensureBaseline(modelDir, current);
+  const keys = new Set([...flattenDiagrams(baseline.flows).keys(), ...flattenDiagrams(current.flows).keys()]);
+  const requested = targets.diagrams.map(path => resolveDiagramPath(path, keys));
+  const resolved: ApproveTargets = {
+    entities: targets.entities,
+    nodes: targets.nodes.map(target => ({ ...target, diagramPath: resolveDiagramPath(target.diagramPath, keys) })),
+    diagrams: withRemovedDescendants(baseline, current, requested),
+  };
+  const { feedback } = await loadFeedback(modelDir, []);
+  const rejectedChild = resolved.diagrams.find(path => !requested.includes(path) && feedback.some(f => f.kind === 'reject' && !('entity' in f.target) && f.target.node === undefined && f.target.diagram === path));
+  if (rejectedChild !== undefined) throw new ApproveError('Sub-diagram "' + displayDiagramPath(rejectedChild) + '" is rejected; resolve that first');
+  const patched = patchBaseline(baseline, current, resolved, held);
+  const before = diffSnapshots(baseline, current).length;
+  const remaining = diffSnapshots(patched, current);
+  await writeBaseline(modelDir, patched);
+
+  await exclusive(modelDir, async () => {
+    const stored = await readSeen(modelDir);
+    const pendingKeys = new Set(remaining.map(itemKey));
+    await writeSeen(modelDir, {
+      items: Object.fromEntries(Object.entries(stored.items).filter(([key]) => pendingKeys.has(key))),
+      approved: {
+        entities: [...new Set([...stored.approved.entities, ...resolved.entities])],
+        nodes: [...stored.approved.nodes, ...resolved.nodes.map(({ diagramPath, node }) => ({ diagramPath, node })), ...resolved.diagrams.map(diagramPath => ({ diagramPath }))],
+      },
+    });
+  });
+
+  const notes = (await loadNotes(modelDir)).filter((note): note is ChangeNote => !('error' in note));
+  const resolvedNotes = notes.filter(note => namesAllResolved(note, remaining));
+  await Promise.all(resolvedNotes.map(note => rm(join(changesDir(modelDir), note.file))));
+  return { items: before - remaining.length, notes: resolvedNotes.length };
+}
+
+/**
+ * Approve everything pending except what an open reject targets, which is also what a full approve does when
+ * nothing is rejected. 'skipped' names every target left pending: rejected ones, and removed diagrams held back
+ * because a child diagram is rejected.
+ */
+export async function approveAll(modelDir: string): Promise<{ items: number; notes: number; skipped: string[] }> {
+  const review = await buildReview(modelDir);
+  const rejects: FeedbackTarget[] = review.feedback
+    .filter(f => f.kind === 'reject')
+    .map(f => f.target)
+    .filter(target => review.items.some(item => itemOnTarget(item, target)));
+  if (rejects.length === 0) return { ...(await approve(modelDir)), skipped: [] };
+
+  const rejectedDiagrams = review.items.flatMap(item => (item.rejected && item.scope === 'flow' && item.node === undefined ? [item.diagramPath] : []));
+  const entities = new Set<string>();
+  const nodes = new Map<string, ApproveTargets['nodes'][number]>();
+  const diagrams = new Set<string>();
+  const heldBack: FeedbackTarget[] = [];
+  for (const item of review.items) {
+    if (item.rejected) continue;
+    if (item.scope === 'relationship') {
+      entities.add(item.source);
+      entities.add(item.target);
+    } else if (item.scope === 'flow') {
+      if (item.node !== undefined) {
+        nodes.set(canonical([item.diagramPath, item.node, item.storeKind]), { diagramPath: item.diagramPath, node: item.node, ...(item.storeKind === undefined ? {} : { storeKind: item.storeKind }) });
+      } else if (item.kind === 'removed' && rejectedDiagrams.some(path => path.startsWith(item.diagramPath + '/'))) {
+        heldBack.push({ diagram: item.diagramPath });
+      } else {
+        diagrams.add(item.diagramPath);
+      }
+    } else {
+      entities.add(item.entity);
+    }
+  }
+  const held = new Set(rejects.flatMap(target => ('entity' in target ? [target.entity] : [])));
+  const counts = await approveTargets(modelDir, { entities: [...entities], nodes: [...nodes.values()], diagrams: [...diagrams] }, held);
+  return { ...counts, skipped: [...rejects, ...heldBack].map(targetLabel) };
 }

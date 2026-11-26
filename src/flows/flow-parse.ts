@@ -97,8 +97,10 @@ export type FlowExternal = {
     description?: string;
 };
 
+export const FLOW_STORE_KINDS = ['db', 'cache', 'queue', 'file', 'doc', 'manual', 'other'] as const;
+
 export type FlowStoreRef = {
-    kind: 'db' | 'cache' | 'queue' | 'file' | 'doc' | 'manual' | 'other';
+    kind: (typeof FLOW_STORE_KINDS)[number];
     /** Slug / identifier — used as the identity key (e.g. from `cache:orders-cache`). */
     name: string;
     /** Human-readable display label. Resolved as: title: frontmatter → titlelize(name).
@@ -164,7 +166,7 @@ function isFlowKind(s: string): s is FlowEndpoint['kind'] {
 
 // Known kinds that may appear in stores/*.md frontmatter (excludes 'db' and 'proc').
 type KnownStoreKind = Exclude<FlowStoreRef['kind'], 'db'>;
-const KNOWN_STORE_KIND_SET = new Set<string>(['cache', 'queue', 'file', 'doc', 'manual', 'other']);
+const KNOWN_STORE_KIND_SET = new Set<string>(FLOW_STORE_KINDS.filter(kind => kind !== 'db'));
 
 function isKnownStoreKind(v: unknown): v is KnownStoreKind {
     return typeof v === 'string' && KNOWN_STORE_KIND_SET.has(v);
