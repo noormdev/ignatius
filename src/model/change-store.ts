@@ -12,6 +12,7 @@ import {
   itemKey,
   itemOnTarget,
   lastSegment,
+  normalizeDataflowName,
   parseChangeNote,
   resolveDiagramPath,
   touchesEntity,
@@ -129,6 +130,14 @@ function seenPath(modelDir: string): string {
   return join(modelDir, IGNATIUS_DIR, 'seen.json');
 }
 
+function readApprovedDataflows(value: unknown): ApprovedTargets['dataflows'] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(entry =>
+    isRecord(entry) && typeof entry['diagramPath'] === 'string' && typeof entry['dataflow'] === 'string'
+      ? [{ diagramPath: entry['diagramPath'], dataflow: entry['dataflow'] }]
+      : []);
+}
+
 function readApprovedNodes(value: unknown): ApprovedTargets['nodes'] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(entry => {
@@ -139,7 +148,7 @@ function readApprovedNodes(value: unknown): ApprovedTargets['nodes'] {
 
 /** The stored state; a missing or unreadable file reads as empty, since stamps only ever date items. */
 async function readSeen(modelDir: string): Promise<SeenState> {
-  const empty: SeenState = { items: {}, approved: { entities: [], nodes: [] } };
+  const empty: SeenState = { items: {}, approved: { entities: [], nodes: [], dataflows: [] } };
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(seenPath(modelDir), 'utf8'));
@@ -151,7 +160,7 @@ async function readSeen(modelDir: string): Promise<SeenState> {
   const items = Object.fromEntries(Object.entries(parsed['items']).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   const approved = isRecord(parsed['approved']) ? parsed['approved'] : {};
   const entities = Array.isArray(approved['entities']) ? approved['entities'].filter((e): e is string => typeof e === 'string') : [];
-  return { items, approved: { entities, nodes: readApprovedNodes(approved['nodes']) } };
+  return { items, approved: { entities, nodes: readApprovedNodes(approved['nodes']), dataflows: readApprovedDataflows(approved['dataflows']) } };
 }
 
 /** Keeps an approved target only while a surviving note still names it. */
@@ -161,6 +170,7 @@ function pruneApproved(approved: ApprovedTargets, notes: ChangeNote[]): Approved
   return {
     entities: approved.entities.filter(entity => entities.has(entity)),
     nodes: approved.nodes.filter(target => diagrams.has(lastSegment(target.diagramPath))),
+    dataflows: approved.dataflows.filter(target => diagrams.has(lastSegment(target.diagramPath))),
   };
 }
 
@@ -174,7 +184,7 @@ async function writeSeen(modelDir: string, state: SeenState): Promise<void> {
 
 /** The mtime of the file an item's change was made in, when the item has one. */
 async function sourceTime(modelDir: string, item: ChangeItem, current: ModelSnapshot, baseline: ModelSnapshot): Promise<string | null> {
-  if (item.scope === 'flow') return null;
+  if (item.scope === 'flow' || item.scope === 'dataflow') return null;
   const entity = item.scope === 'relationship' ? item.source : item.entity;
   const node = current.model.nodes.find(n => n.id === entity) ?? baseline.model.nodes.find(n => n.id === entity);
   if (node?.sourcePath === undefined) return null;
@@ -287,7 +297,11 @@ function namesAllResolved(note: ChangeNote, items: ChangeItem[]): boolean {
   if (entities.length + flows.length === 0) return false;
   const entityPending = entities.some(entity => items.some(item => touchesEntity(item, entity)));
   const flowPending = flows.some(([diagram, nodes]) =>
-    items.some(item => item.scope === 'flow' && item.diagram === diagram && (item.node === undefined || nodes.length === 0 || nodes.includes(item.node))),
+    items.some(item => {
+      if (item.scope === 'flow') return item.diagram === diagram && (item.node === undefined || nodes.length === 0 || nodes.includes(item.node));
+      if (item.scope !== 'dataflow' || item.diagram !== diagram) return false;
+      return nodes.length === 0 || nodes.includes(item.from) || nodes.includes(item.to) || (note.dataflows[diagram] ?? []).includes(item.dataflow);
+    }),
   );
   return !entityPending && !flowPending;
 }
@@ -306,9 +320,13 @@ export async function approveTargets(modelDir: string, targets: ApproveTargets, 
     entities: targets.entities,
     nodes: targets.nodes.map(target => ({ ...target, diagramPath: resolveDiagramPath(target.diagramPath, keys) })),
     diagrams: withRemovedDescendants(baseline, current, requested),
+    dataflows: targets.dataflows.map(target => ({
+      diagramPath: resolveDiagramPath(target.diagramPath, keys),
+      dataflow: normalizeDataflowName(target.dataflow) ?? target.dataflow,
+    })),
   };
   const { feedback } = await loadFeedback(modelDir, []);
-  const rejectedChild = resolved.diagrams.find(path => !requested.includes(path) && feedback.some(f => f.kind === 'reject' && !('entity' in f.target) && f.target.node === undefined && f.target.diagram === path));
+  const rejectedChild = resolved.diagrams.find(path => !requested.includes(path) && feedback.some(f => f.kind === 'reject' && !('entity' in f.target) && f.target.node === undefined && f.target.dataflow === undefined && f.target.diagram === path));
   if (rejectedChild !== undefined) throw new ApproveError('Sub-diagram "' + displayDiagramPath(rejectedChild) + '" is rejected; resolve that first');
   const patched = patchBaseline(baseline, current, resolved, held);
   const before = diffSnapshots(baseline, current).length;
@@ -323,6 +341,7 @@ export async function approveTargets(modelDir: string, targets: ApproveTargets, 
       approved: {
         entities: [...new Set([...stored.approved.entities, ...resolved.entities])],
         nodes: [...stored.approved.nodes, ...resolved.nodes.map(({ diagramPath, node }) => ({ diagramPath, node })), ...resolved.diagrams.map(diagramPath => ({ diagramPath }))],
+        dataflows: [...stored.approved.dataflows, ...resolved.dataflows],
       },
     });
   });
@@ -354,10 +373,13 @@ export async function approveAll(modelDir: string): Promise<{ items: number; not
   const entities = new Set<string>();
   const nodes = new Map<string, ApproveTargets['nodes'][number]>();
   const diagrams = new Set<string>();
+  const dataflows = new Map<string, ApproveTargets['dataflows'][number]>();
   const heldBack: FeedbackTarget[] = [];
   for (const item of review.items) {
     if (item.rejected) continue;
-    if (item.scope === 'relationship') {
+    if (item.scope === 'dataflow') {
+      dataflows.set(canonical([item.diagramPath, item.dataflow]), { diagramPath: item.diagramPath, dataflow: item.dataflow });
+    } else if (item.scope === 'relationship') {
       entities.add(item.source);
       entities.add(item.target);
     } else if (item.scope === 'flow') {
@@ -373,6 +395,6 @@ export async function approveAll(modelDir: string): Promise<{ items: number; not
     }
   }
   const held = new Set(rejects.flatMap(target => ('entity' in target ? [target.entity] : [])));
-  const counts = await approveTargets(modelDir, { entities: [...entities], nodes: [...nodes.values()], diagrams: [...diagrams] }, held);
+  const counts = await approveTargets(modelDir, { entities: [...entities], nodes: [...nodes.values()], diagrams: [...diagrams], dataflows: [...dataflows.values()] }, held);
   return { ...counts, skipped: [...rejects, ...heldBack].map(targetLabel) };
 }

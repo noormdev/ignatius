@@ -61,9 +61,9 @@ check('feedback carries kind, target, created, body, and rendered body', byId(co
 check('feedback is sorted by created time', review.feedback.every((f, i, all) => i === 0 || (all[i - 1]?.created ?? '') <= f.created), review.feedback.map(f => f.created));
 check('addressedBy lists the notes whose addresses name the id', JSON.stringify(byId(rejectNode)?.addressedBy) === '["fix.md"]' && byId(reject)?.addressedBy.length === 0, byId(rejectNode));
 check('an unparseable feedback file lands in feedbackErrors', review.feedbackErrors.some(e => e.file === 'deadbeef.md') && review.feedback.every(f => f.id !== 'deadbeef'), review.feedbackErrors);
-const rejectedKeys = review.items.filter(i => i.rejected).map(i => (i.scope === 'flow' ? i.node : i.scope === 'relationship' ? i.source + '>' + i.target : i.entity));
+const rejectedKeys = review.items.filter(i => i.rejected).map(i => (i.scope === 'flow' ? i.node : i.scope === 'relationship' ? i.source + '>' + i.target : i.scope === 'dataflow' ? i.dataflow : i.entity));
 check('items on a rejected target are marked rejected', rejectedKeys.includes('Person') && rejectedKeys.includes('Issue-Invoice'), review.items);
-check('items off the rejected targets are not marked', review.items.every(i => i.rejected === (i.scope === 'flow' ? i.node === 'Issue-Invoice' : i.scope !== 'relationship' && i.entity === 'Person')), review.items);
+check('items off the rejected targets are not marked', review.items.every(i => i.rejected === (i.scope === 'flow' ? i.node === 'Issue-Invoice' : i.scope === 'dataflow' ? i.dataflow.split(' -> ').includes('Issue-Invoice') : i.scope !== 'relationship' && i.entity === 'Person')), review.items);
 
 const exported = await readReview(dir);
 check('the export read carries feedback', exported?.feedback.length === 6 && exported.items.some(i => i.rejected), exported?.feedback.length);

@@ -127,7 +127,7 @@ export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors
           </ul>
         </div>
       )}
-      <ExamplesAccordion node={selected} />
+      <ExamplesAccordion node={selected} changes={changes} />
       {processUsages && processUsages.length > 0 && onNavigateToProcess && (
         <ProcessesSection usages={processUsages} onNavigateToProcess={onNavigateToProcess} />
       )}

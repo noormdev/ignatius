@@ -4,6 +4,32 @@ import type { FlowCluster } from '../../../flows/flow-clusters';
 import type { GroupConfig } from '../../../model/parse';
 import { Modal } from '../ui/Modal';
 import { CommentButton } from '../changes/FeedbackControls';
+import { ChangeBadge } from '../changes/ChangeBadge';
+import type { FlowDiagram } from '../../../flows/flow-parse';
+import type { ExplainedChanges } from '../../logic/change-marks';
+
+/** Where the stack's members sit for review: absent in the derived context and system diagrams. */
+export type StackReview = {
+  diagramPath: string;
+  /** The diagram's node changes, keyed `<store kind>:<name>`. */
+  nodeChanges: ReadonlyMap<string, ExplainedChanges> | null;
+  diagrams: FlowDiagram[];
+};
+
+/** A member's change tag, and its comment button: an entity comment for a `db:` store, a node comment for any other. */
+function MemberControls({ storeId, review }: { storeId: string; review: StackReview | undefined }) {
+  const changes = review?.nodeChanges?.get(storeId);
+  const colon = storeId.indexOf(':');
+  const kind = storeId.slice(0, colon);
+  const name = storeId.slice(colon + 1);
+  const target = kind === 'db' ? { entity: name } : review ? { diagram: review.diagramPath, node: name } : undefined;
+  return (
+    <span className="member-review">
+      {changes && <ChangeBadge mark={changes.mark} changes={changes} diagrams={review?.diagrams ?? null} />}
+      {target && <CommentButton target={target} />}
+    </span>
+  );
+}
 
 /** Strips a grouped-node id's `<prefix>` and `--read`/`--write` direction
  *  suffix, leaving the bare slug/basetype/group name the id encodes. */
@@ -22,10 +48,11 @@ const ROW_INDENT_PX = 16;
  * that reveals its members (or nested rows) with kind-specific numbered caps,
  * indented one level under it.
  */
-function StackDialogRow({ row, depth, memberIndex, onOpenEntity }: {
+function StackDialogRow({ row, depth, memberIndex, review, onOpenEntity }: {
   row: StackRow;
   depth: number;
   memberIndex: ReadonlyMap<string, StackMember>;
+  review: StackReview | undefined;
   onOpenEntity: (token: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -42,7 +69,7 @@ function StackDialogRow({ row, depth, memberIndex, onOpenEntity }: {
           >
             {storeCapLabel(row.storeKind, row.storeNum)} {row.displayName}
           </a>
-          {row.storeKind === 'db' && row.storeId.startsWith('db:') && <CommentButton target={{ entity: row.storeId.slice(3) }} />}
+          <MemberControls storeId={row.storeId} review={review} />
         </td>
       </tr>
     );
@@ -63,7 +90,7 @@ function StackDialogRow({ row, depth, memberIndex, onOpenEntity }: {
         </td>
       </tr>
       {open && childRows.map((child, i) => (
-        <StackDialogRow key={i} row={child} depth={depth + 1} memberIndex={memberIndex} onOpenEntity={onOpenEntity} />
+        <StackDialogRow key={i} row={child} depth={depth + 1} memberIndex={memberIndex} review={review} onOpenEntity={onOpenEntity} />
       ))}
     </>
   );
@@ -179,7 +206,7 @@ const STACK_TITLES: Record<'read' | 'write', string> = { read: 'Read stack', wri
  * member's entity dialog closes this one first (FlowSurface's existing
  * dialog-close-before-entity-open rule).
  */
-export function StackDialog({ node, feederProcessLabels, processLabelById, clusters, groups, onClose, onOpenEntity }: {
+export function StackDialog({ node, feederProcessLabels, processLabelById, clusters, groups, review, onClose, onOpenEntity }: {
   node: StackNodeData;
   /** Dotted-number + label of every process whose edge feeds this stack. */
   feederProcessLabels: string[];
@@ -187,6 +214,7 @@ export function StackDialog({ node, feederProcessLabels, processLabelById, clust
   processLabelById: ReadonlyMap<string, string>;
   clusters: FlowCluster[];
   groups: Record<string, GroupConfig>;
+  review?: StackReview;
   onClose: () => void;
   /** Opens a member's entity/doc dialog, closing this one first. */
   onOpenEntity: (token: string) => void;
@@ -208,7 +236,7 @@ export function StackDialog({ node, feederProcessLabels, processLabelById, clust
             </thead>
             <tbody>
               {node.rows.map((row, i) => (
-                <StackDialogRow key={i} row={row} depth={0} memberIndex={memberIndex} onOpenEntity={onOpenEntity} />
+                <StackDialogRow key={i} row={row} depth={0} memberIndex={memberIndex} review={review} onOpenEntity={onOpenEntity} />
               ))}
             </tbody>
           </table>

@@ -7,6 +7,7 @@ import { pickModel } from './resolve-model';
 // Static on purpose: lazy-importing change-store or export-model, which server.ts imports
 // statically, makes the compiled binary throw `__promiseAll is not defined` at startup.
 import { ApproveError, approveAll, approveTargets, openFeedback, targetLabel, type ApproveTargets } from '../model/change-store';
+import { normalizeDataflowName } from '../model/change-review';
 import { exportModel } from '../generators/export-model';
 import { VERSION } from './version';
 import type { RouterFile } from '../router/build';
@@ -371,6 +372,10 @@ const approveCmd = defineCommand({
       type: 'string',
       description: 'Approve only this flow node, as <diagramPath>/<node>; repeatable',
     },
+    dataflow: {
+      type: 'string',
+      description: 'Approve only the arrows from one node to another, as "<diagramPath>/<from> -> <to>"; repeatable',
+    },
   },
   async run({ args, rawArgs }) {
     const base = args.path ? resolve(args.path) : process.cwd();
@@ -386,15 +391,26 @@ const approveCmd = defineCommand({
       }
       nodes.push({ diagramPath: arg.slice(0, slash), node: arg.slice(slash + 1) });
     }
+    const dataflows: ApproveTargets['dataflows'] = [];
+    for (const arg of flagValues(rawArgs, 'dataflow')) {
+      const arrow = arg.indexOf('->');
+      const slash = arrow < 0 ? -1 : arg.lastIndexOf('/', arrow);
+      const dataflow = slash <= 0 ? null : normalizeDataflowName(arg.slice(slash + 1));
+      if (dataflow === null) {
+        process.stderr.write(`Error: --dataflow needs "<diagramPath>/<from> -> <to>", got "${arg}".\n`);
+        process.exit(1);
+      }
+      dataflows.push({ diagramPath: arg.slice(0, slash), dataflow });
+    }
 
     try {
-      if (entities.length === 0 && nodes.length === 0) {
+      if (entities.length === 0 && nodes.length === 0 && dataflows.length === 0) {
         const { items, notes, skipped } = await approveAll(dir);
         console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
         if (skipped.length > 0) console.log(`Skipped: ${skipped.join(', ')}`);
         return;
       }
-      const { items, notes } = await approveTargets(dir, { entities, nodes, diagrams: [] });
+      const { items, notes } = await approveTargets(dir, { entities, nodes, diagrams: [], dataflows });
       console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
     } catch (err) {
       if (!(err instanceof ApproveError)) throw err;

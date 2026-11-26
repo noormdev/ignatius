@@ -13,10 +13,10 @@ An AI agent edits a model by writing entity and flow markdown files directly. Wh
 | Term | Meaning |
 |------|---------|
 | Baseline | The parsed model and flows at the last approval, stored as `.ignatius/baseline.json` next to `ignatius.yml`. |
-| Change item | One semantic difference between the baseline and the current parse: an entity, column, relationship, body, or flow node that was added, removed, or changed. |
-| Change note | A markdown file the agent writes to `.ignatius/changes/`. Frontmatter names the entities, columns, diagrams, and flow nodes it touched; the body explains why. |
-| Approve | Moves the baseline to the current state and deletes the change notes. It can cover everything or one entity, flow node, or diagram. |
-| Reason | A sentence in a note's frontmatter that explains one entity, column, diagram, or node. |
+| Change item | One semantic difference between the baseline and the current parse: an entity, column, relationship, body, example row, flow node, or data flow arrow that was added, removed, or changed. |
+| Change note | A markdown file the agent writes to `.ignatius/changes/`. Frontmatter names the entities, columns, diagrams, flow nodes, and arrows it touched; the body explains why. |
+| Approve | Moves the baseline to the current state and deletes the change notes. It can cover everything or one entity, flow node, arrow, or diagram. |
+| Reason | A sentence in a note's frontmatter that explains one entity, column, set of example rows, diagram, node, or arrow. |
 | Feedback | A comment or rejection the reviewer leaves on a target; stored one file per item in `.ignatius/feedback/`. |
 
 
@@ -109,10 +109,25 @@ Each item's first-seen time lives in `.ignatius/seen.json`, written by serve, no
 - Export never writes the file; an unstamped item reads as seen now.
 
 
-### Approval is per entity, flow node, or diagram
+### Arrows are review targets; example rows are not
 
 
-The unit is the thing a reviewer names when they object: an entity, a node, a whole diagram.
+A data flow arrow is a contract between two nodes, and a reviewer objects to it on its own: "this process should not write `total` to the invoice". So an arrow is an item and a target of its own, named `<from> -> <to>` by its ends' node names, and a process's `inputs`/`outputs` stop being process fields. Approving a node leaves its arrows pending; rejecting a node holds them back, since an arrow touching a refused node cannot be accepted without it.
+
+- Arrows are named, not numbered: two arrows between the same pair share the name and are approved and commented on together. A name the author can type beats a key the author cannot see.
+- A note covers an arrow by naming it or either end node, so a session that names the process it changed still covers the arrows it rewired.
+
+Example rows are items so the viewer can tag the changed row, but they stay part of their entity's change: approve and reject act on the entity, and a comment targets the examples as a whole. Rows match by primary key when both sides have full, unique keys, else by position, so editing one row does not mark every row after it. A process's example rows follow the same rule: they are `flow` items on the process node, matched by position within the example table of the same name, and approve, reject, and comment act on the process.
+
+A glow says where; the reviewer also needs what. A changed arrow keeps the baseline's data as `before`, so its contract dialog shows the lines it gained and the ones it dropped, struck out. A table store glows when its entity changed, so a changed table is visible from the diagrams that use it.
+
+Marks use icons, not words: the shape gives the category (a square for what happened to the item, a circle for where its review stands) and the color gives the severity. Comments use teal, a color no change uses. An arrow's line is thin, so a glow beside it is hard to see; the line itself, its head, and its label border pulse in the change color instead.
+
+
+### Approval is per entity, flow node, arrow, or diagram
+
+
+The unit is the thing a reviewer names when they object: an entity, a node, an arrow, a whole diagram.
 
 - Not per column: a column change is part of its entity's change, so approving it alone leaves the entity half-accepted and the reasons on the rest of it orphaned.
 - Not per note: a note spans a session and its names overlap other notes, so approving by note cannot say which changes it accepted.
@@ -121,7 +136,7 @@ Approving patches the stored baseline for that target only, then re-diffs; if an
 
 A note is deleted when nothing it names is pending. Names approved piecemeal are recorded in `seen.json` so the remaining notes do not report them as named but unchanged. A name is dropped from the record once no surviving note names it, so a later note that names it without changing it is still reported. A full approve clears the record.
 
-A rejected target is held back by approve-all, so one "approve everything" click cannot accept what the reviewer already refused. Relationships touching a rejected entity stay pending with it.
+A rejected target is held back by approve-all, so one "approve everything" click cannot accept what the reviewer already refused. Relationships touching a rejected entity, and arrows touching a rejected node, stay pending with it.
 
 
 ### Feedback is one file per item, read by the agent

@@ -144,13 +144,14 @@ It prints each finding to stderr in the same format as `export` and writes a one
 Accepts the current model as the baseline that `serve` diffs against, and deletes the change notes it resolves. With no target flag and nothing rejected, it accepts everything and deletes every file in `.ignatius/changes/`.
 
 ```bash
-ignatius approve [path] [--model <key>] [--entity <id>]... [--node <diagram>/<node>]...
+ignatius approve [path] [--model <key>] [--entity <id>]... [--node <diagram>/<node>]... [--dataflow "<diagram>/<from> -> <to>"]...
 ```
 
 | Flag | Meaning |
 |------|---------|
 | `--entity <id>` | Approve only this entity and everything that touches it, relationships included. Repeatable. |
-| `--node <diagram>/<node>` | Approve only this process, external, or store in that diagram. Repeatable. The diagram is its folder name under `flows/`. |
+| `--node <diagram>/<node>` | Approve only this process, external, or store in that diagram, not its arrows. Repeatable. The diagram is its folder name under `flows/`. |
+| `--dataflow "<diagram>/<from> -> <to>"` | Approve only the arrows from `<from>` to `<to>` in that diagram. Repeatable. Quote it: `->` and the spaces are part of the name. |
 
 It resolves the model with the same discovery rules as the other model commands, then prints what it accepted and exits `0`:
 
@@ -179,7 +180,7 @@ c3f9a0c1  reject  Invoice  2026-11-26T14:02:11.000Z
     Totals must stay on the statement; keep line_total out of Invoice.
 ```
 
-The target reads `Entity`, `Entity.column`, `diagram`, or `diagram/node`. `--json` prints the same items as a JSON array with `id`, `kind`, `target`, `created`, `body`, `bodyHtml`, and `addressedBy`. With nothing open it prints `No open feedback.` and exits `0`. A file that does not parse is named on stderr. Only the viewer's **Resolve** button removes feedback. See [Change review](change-review.md#reject-and-comment).
+The target reads `Entity`, `Entity.column`, `Entity examples`, `diagram`, `diagram/node`, or `diagram/<from> -> <to>` for an arrow. `--json` prints the same items as a JSON array with `id`, `kind`, `target`, `created`, `body`, `bodyHtml`, and `addressedBy`. With nothing open it prints `No open feedback.` and exits `0`. A file that does not parse is named on stderr. Only the viewer's **Resolve** button removes feedback. See [Change review](change-review.md#reject-and-comment).
 
 
 ## version

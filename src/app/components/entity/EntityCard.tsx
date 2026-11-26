@@ -140,7 +140,7 @@ export function EntityCard({
         />
       )}
 
-      <ExamplesAccordion node={node} variant="dict" />
+      <ExamplesAccordion node={node} variant="dict" changes={changes} />
       {processUsages && processUsages.length > 0 && onScrollToProcess && (
         <ProcessesTable usages={processUsages} onScrollToProcess={onScrollToProcess} />
       )}

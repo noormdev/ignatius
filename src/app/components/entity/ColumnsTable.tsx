@@ -1,13 +1,8 @@
 import type { ReactNode } from 'react';
 import type { ColumnDef, ModelNode, ModelEdge } from '../../../model/parse';
-import { columnChanges, type ChangeMark, type EntityChanges } from '../../logic/change-marks';
+import { changeRowClass, columnChanges, type EntityChanges } from '../../logic/change-marks';
 import { ChangeBadge } from '../changes/ChangeBadge';
 import { CommentButton } from '../changes/FeedbackControls';
-
-function rowClass(mark: ChangeMark | undefined): string | undefined {
-  if (!mark) return undefined;
-  return `change-row change-row--${mark.change}${mark.unexplained ? ' change-row--unexplained' : ''}`;
-}
 
 /** The row's change tag, a button opening that column's reasons, and its Comment affordance. */
 function ColumnMarks({ entity, name, changes }: { entity: string; name: string; changes: EntityChanges | undefined }) {
@@ -15,7 +10,7 @@ function ColumnMarks({ entity, name, changes }: { entity: string; name: string; 
   return (
     <>
       {mark && mark.change !== 'removed' && (
-        <ChangeBadge mark={mark} changes={columnChanges(changes, name)} column={name} variant="tag" />
+        <ChangeBadge mark={mark} changes={columnChanges(changes, name)} part={{ column: name }} variant="tag" />
       )}
       <CommentButton className="col-comment" target={{ entity, column: name }} />
     </>
@@ -24,7 +19,7 @@ function ColumnMarks({ entity, name, changes }: { entity: string; name: string; 
 
 function RemovedColumnRows({ changes, codeType, onLink }: { changes: EntityChanges | undefined; codeType: boolean; onLink: (id: string) => void }) {
   return changes?.removedColumns.map(([name, col]) => (
-    <tr key={`removed-${name}`} className={rowClass(changes.columns.get(name))}>
+    <tr key={`removed-${name}`} className={changeRowClass(changes.columns.get(name))}>
       <td><code>{name}</code></td>
       <td>{codeType ? <code>{col.type}</code> : col.type}</td>
       <td>—</td>
@@ -142,7 +137,7 @@ export function ColumnsTable({
               }
               if (isAk) parts.push('AK');
               return (
-                <tr key={name} className={rowClass(markOf(name))}>
+                <tr key={name} className={changeRowClass(markOf(name))}>
                   <td><code>{name}</code><ColumnMarks entity={node.id} name={name} changes={changes} /></td>
                   <td><code>{col.type}</code></td>
                   <td>
@@ -204,7 +199,7 @@ export function ColumnsTable({
           </thead>
           <tbody>
             {cols.map(([name, col]) => (
-              <tr key={name} className={rowClass(markOf(name))}>
+              <tr key={name} className={changeRowClass(markOf(name))}>
                 <td><code>{name}</code><ColumnMarks entity={node.id} name={name} changes={changes} /></td>
                 <td>{col.type}</td>
                 <td>{renderRoles(name)}</td>

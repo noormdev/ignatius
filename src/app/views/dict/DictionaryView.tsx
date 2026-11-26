@@ -1311,6 +1311,7 @@ const DictionaryView = forwardRef<DictionaryViewHandle, DictionaryViewProps>(
                           onMouseLeave={handleCardMouseLeave}
                           onClick={handleCardClick}
                           change={entityChanges?.get(n.id)?.mark}
+                          rejected={entityChanges?.get(n.id)?.items.some(item => item.rejected)}
                         />
                       );
                     })}
@@ -1347,6 +1348,7 @@ const DictionaryView = forwardRef<DictionaryViewHandle, DictionaryViewProps>(
                           onMouseLeave={handleCardMouseLeave}
                           onClick={handleCardClick}
                           change={entityChanges?.get(n.id)?.mark}
+                          rejected={entityChanges?.get(n.id)?.items.some(item => item.rejected)}
                         />
                       );
                     })}

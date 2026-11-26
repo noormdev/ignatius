@@ -149,9 +149,10 @@ try {
   await page.waitForSelector('#entity-Person .change-badge', { timeout: 10_000 });
 
   const badge = page.locator('#entity-Person .change-badge');
-  const badgeText = await badge.textContent() ?? '';
-  assert(badgeText.startsWith('changed'), 'SC8: a changed entity card shows a "changed" badge', badgeText);
-  assert((await badge.getAttribute('class'))?.includes('change-badge--unexplained') === true, 'SC8: unnoted column edits mark the badge unexplained');
+  const badgeIcons = await badge.locator('[data-change-icon]').evaluateAll(els => els.map(el => el.getAttribute('data-change-icon')));
+  assert(badgeIcons[0] === 'changed', 'SC8: a changed entity card shows the changed icon', JSON.stringify(badgeIcons));
+  assert((await badge.getAttribute('class'))?.includes('change-badge--unexplained') === true && badgeIcons[1] === 'unexplained',
+    'SC8: unnoted column edits mark the badge unexplained with the question-mark icon', JSON.stringify(badgeIcons));
   assert(await page.locator('#entity-Party .change-badge').count() === 0, 'SC8: an untouched entity card has no badge');
 
   const rows = await personRows('#entity-Person .dict-attr-table');
@@ -166,7 +167,7 @@ try {
 
   const removed = page.locator('.dict-removed-section #entity-PaymentAllocation');
   assert(await removed.count() === 1, 'SC8: the removed entity appears in the Removed section');
-  assert((await removed.locator('.change-badge').textContent() ?? '').startsWith('removed'), 'SC8: the removed entity carries a "removed" badge');
+  assert(await removed.locator('.change-badge [data-change-icon="removed"]').count() === 1, 'SC8: the removed entity carries the removed icon');
   const removedBadge = await removed.locator('.change-badge').evaluate(el => ({
     color: getComputedStyle(el).color,
     light: document.documentElement.classList.contains('theme-light'),
@@ -239,7 +240,16 @@ try {
   const stackToken = Object.keys(marks).find(token => token.startsWith('stack:') && token.includes(storeToken)) ?? '';
   assert(marks[stackToken]?.change === 'added' && marks[stackToken]?.unexplained === null,
     'SC9: a stack whose only marked member is the noted new store reads added and explained', JSON.stringify(marks));
-  assert(Object.keys(marks).length === 2, 'SC9: only the changed nodes are highlighted', JSON.stringify(marks));
+  // A table store also glows for its entity's changes; any other mark is a defect.
+  const changedEntities: string[] = await page.evaluate(async () => {
+    const { diff } = await (await fetch('/api/model')).json();
+    return diff.items.flatMap((item: { entity?: string }) => (item.entity ? [item.entity] : []));
+  });
+  const membersOf = (token: string) => token.slice('stack:'.length).replace(/--(read|write)$/, '').split('+');
+  const holdsChangedTable = (token: string) => token.startsWith('stack:') && changedEntities.some(entity => membersOf(token).includes(`db:${entity}`));
+  const others = Object.keys(marks).filter(token => token !== procToken && token !== stackToken);
+  assert(others.every(token => holdsChangedTable(token) && marks[token]?.change === 'changed'),
+    'SC9: only the changed nodes, and stacks holding a changed table, are highlighted', JSON.stringify({ marks, changedEntities }));
   const glow = await page.locator(`g[data-token="${stackToken}"] .flow-glow`).evaluate(el => ({
     layers: el.querySelectorAll('rect').length,
     strokes: [...el.querySelectorAll('rect')].map(r => getComputedStyle(r).stroke).filter(stroke => stroke !== 'none'),

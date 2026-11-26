@@ -92,7 +92,7 @@ flowchart TD
     U -.->|"next session,<br/>feedback files"| A
 ```
 
-`references/change-notes.md` defines the note: frontmatter `title:` (required), `entities:` and `flows:` (optional), and `addresses:` (optional feedback ids). Each entity or diagram takes the mapping form (`why` plus a reason per column or node), a string reason, or the old list of names; the skill writes a targeted reason per changed column and node, and the body carries session-wide context.
+`references/change-notes.md` defines the note: frontmatter `title:` (required), `entities:` and `flows:` (optional), and `addresses:` (optional feedback ids). Each entity or diagram takes the mapping form (`why` plus a reason per column and for the entity's `examples`, or per node and per arrow under `dataflows`), a string reason, or the old list of names; the skill writes a targeted reason per changed column and node, and the body carries session-wide context.
 
 Before its first write to an existing model, after the baseline check, the skill runs `ignatius feedback <model-root>`, handles rejections first and then comments, and lists the ids it handled under `addresses:`. It never creates, edits, or deletes a file in `.ignatius/feedback/` (the user's Resolve button does that) and never runs `approve`, including for work it reworked after a rejection.
 

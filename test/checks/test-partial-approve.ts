@@ -17,8 +17,9 @@ const AUDIT = '__context__/__system__/audit';
 const CLI = join(ROOT, 'src/cli/cli.ts');
 
 const onEntity = (entity: string) => (item: ChangeItem): boolean =>
-  item.scope === 'relationship' ? item.source === entity || item.target === entity : item.scope !== 'flow' && item.entity === entity;
+  item.scope === 'relationship' ? item.source === entity || item.target === entity : item.scope !== 'flow' && item.scope !== 'dataflow' && item.entity === entity;
 const onNode = (node: string) => (item: ChangeItem): boolean => item.scope === 'flow' && item.node === node;
+const onDataflow = (name: string) => (item: ChangeItem): boolean => item.scope === 'dataflow' && item.dataflow === name;
 const onDiagram = (path: string) => (item: ChangeItem): boolean => item.scope === 'flow' && item.diagramPath === path && item.node === undefined;
 
 async function keys(dir: string): Promise<string[]> {
@@ -36,7 +37,7 @@ async function approveOnly(dir: string, label: string, targets: Parameters<typeo
   check(label + ': every other item is unchanged', JSON.stringify(after) === JSON.stringify(others), { after, others });
 }
 
-const none = { entities: [], nodes: [], diagrams: [] };
+const none = { entities: [], nodes: [], diagrams: [], dataflows: [] };
 const dir = copyFixture();
 await ensureBaseline(dir);
 
@@ -76,8 +77,13 @@ await approveOnly(dir, 'added flow node', { ...none, nodes: [{ diagramPath: OTC,
 await approveOnly(dir, 'removed flow node', { ...none, nodes: [{ diagramPath: validate?.scope === 'flow' ? validate.diagramPath : '', node: 'Validate-Customer' }] }, onNode('Validate-Customer'));
 await approveOnly(dir, 'added diagram', { ...none, diagrams: [AUDIT] }, onDiagram(AUDIT));
 await approveOnly(dir, 'removed diagram', { ...none, diagrams: [REFUND] }, onDiagram(REFUND));
+await approveOnly(dir, 'one arrow into an added node, typed without the derived levels', { ...none, dataflows: [{ diagramPath: 'order-to-cash', dataflow: 'SalesOrder->Archive-Order' }] }, onDataflow('SalesOrder -> Archive-Order'));
 const leftover = (await buildReview(dir)).items;
-check('only the store and external nodes dropped with the removed process remain', leftover.length === 4 && leftover.every(i => i.scope === 'flow' && i.kind === 'removed'), leftover.map(itemKey));
+check('approving nodes leaves their arrows: the removed process\'s store and external nodes and the arrows of both processes remain',
+  leftover.filter(i => i.scope === 'flow' && i.kind === 'removed').length === 4
+  && leftover.filter(i => i.scope === 'dataflow').length === 6
+  && leftover.every(i => i.scope === 'flow' || i.scope === 'dataflow'),
+  leftover.map(itemKey));
 await approveAll(dir);
 check('approve all then empties the diff', (await buildReview(dir)).items.length === 0);
 

@@ -1,33 +1,26 @@
-import type { FlowProcess, FlowExample } from '../../../flows/flow-parse';
+import type { FlowDiagram, FlowProcess } from '../../../flows/flow-parse';
+import { processExampleBlocks } from '../../../flows/process-example-blocks';
 import { ExampleCell } from '../ui/ExampleCell';
 import { useSettings } from '../../hooks/useSettings';
+import { changeRowClass, type ExplainedChanges } from '../../logic/change-marks';
+import { RowTag } from '../entity/ExamplesAccordion';
 
 /**
  * Renders the `examples: { in, out }` data from a FlowProcess as a series of
  * small tables — one per entry — after the process body in the dialog.
  * Mirrors ExamplesAccordion: columns = union of keys across that entry's rows;
- * blank cell (–) when a row lacks a key.
+ * blank cell (–) when a row lacks a key. Rows added or changed since the last
+ * approval carry their own tag, and a table with one opens.
  * Returns null when the process has no examples (no empty section rendered).
  */
-export function ProcessExamples({ examples }: { examples: FlowProcess['examples'] }) {
+export function ProcessExamples({ examples, changes, diagrams = null }: { examples: FlowProcess['examples']; changes?: ExplainedChanges; diagrams?: FlowDiagram[] | null }) {
   const [{ alwaysOpenExamples }] = useSettings();
-  if (!examples) return null;
-  const allEntries: Array<{ direction: 'in' | 'out'; entry: FlowExample }> = [
-    ...examples.in.map(e => ({ direction: 'in' as const, entry: e })),
-    ...examples.out.map(e => ({ direction: 'out' as const, entry: e })),
-  ];
-  if (allEntries.length === 0) return null;
+  const blocks = processExampleBlocks(examples);
+  if (blocks.length === 0) return null;
 
   return (
     <div className="flow-process-examples">
-      {allEntries.map(({ direction, entry }, i) => {
-        const counterpart = direction === 'in' ? (entry.from ?? '') : (entry.to ?? '');
-        const caption = [
-          direction,
-          counterpart,
-          entry.label,
-        ].filter(Boolean).join(' · ');
-
+      {blocks.map(({ entry, key }) => {
         // Columns = union of keys across all rows, in insertion order
         const colSet = new Set<string>();
         for (const row of entry.rows) {
@@ -37,25 +30,33 @@ export function ProcessExamples({ examples }: { examples: FlowProcess['examples'
 
         if (cols.length === 0 && entry.rows.length === 0) return null;
 
+        const rowItems = changes?.items.filter(item => item.scope === 'flow' && item.example?.block === key) ?? [];
+        const itemAt = (index: number) => rowItems.find(item => item.scope === 'flow' && item.example?.index === index);
+        const changed = rowItems.length > 0;
+
         return (
-          // The setting is in the key so a <details> the user toggled remounts and takes the new `open`.
-          <details key={`${i}-${alwaysOpenExamples}`} className="modal-examples doc-section" open={alwaysOpenExamples || entry.rows.length <= 3 || undefined}>
-            <summary>{caption} ({entry.rows.length} row{entry.rows.length === 1 ? '' : 's'})</summary>
+          // The setting and the change are in the key so a <details> the user toggled remounts and takes the new `open`.
+          <details key={`${key}-${alwaysOpenExamples}-${changed}`} className="modal-examples doc-section" open={alwaysOpenExamples || changed || entry.rows.length <= 3 || undefined}>
+            <summary>{key} ({entry.rows.length} row{entry.rows.length === 1 ? '' : 's'})</summary>
             <div className="table-scroll">
               <table>
                 <thead>
                   <tr>{cols.map(c => <th key={c}>{c}</th>)}</tr>
                 </thead>
                 <tbody>
-                  {entry.rows.map((row, ri) => (
-                    <tr key={ri}>
-                      {cols.map(c => (
-                        <td key={c}>
-                          <ExampleCell value={row[c]} label={c} emptyClassName="example-empty" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                  {entry.rows.map((row, ri) => {
+                    const item = itemAt(ri);
+                    return (
+                      <tr key={ri} className={item ? changeRowClass({ change: item.kind, unexplained: item.status === 'unexplained' }) : undefined}>
+                        {cols.map((c, ci) => (
+                          <td key={c}>
+                            <ExampleCell value={row[c]} label={c} emptyClassName="example-empty" />
+                            {ci === 0 && changes && <RowTag item={item} changes={changes} diagrams={diagrams} />}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

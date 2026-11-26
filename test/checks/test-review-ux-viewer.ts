@@ -149,17 +149,28 @@ try {
   await popover.locator('[data-ignatius="feedback-composer"] [data-action="submit"]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-ignatius="feedback-section"] [data-kind="reject"]').length === 1, null, { timeout: 10_000 });
   assert(await feedbackRows.count() === 2, 'the rejection joins the comment in the Feedback section');
-  assert((await page.locator('#entity-Person .comment-button').first().innerText()) === '1 rejection · 1 comment', 'the header chip counts feedback by kind');
+  const chip = page.locator('#entity-Person .comment-button').first();
+  assert(await chip.locator('.feedback-count--reject').innerText() === '1' && await chip.locator('.feedback-count:not(.feedback-count--reject)').innerText() === '1'
+    && await chip.getAttribute('title') === '1 rejection · 1 comment', 'the header chip counts feedback by kind with an icon each, the words in its tooltip');
   assert(await panel.locator('[data-action="approve-item"]:has-text("Approve Person")').count() === 0, 'rejected rows have no per-row Approve');
   assert(await panel.locator('.changes-panel-chip--rejected').count() >= 1, 'rejected items carry a rejected chip in the panel');
   assert((await panel.locator('.changes-panel-approve').innerText()).includes('Approve all except rejected'), 'approve-all says it skips rejected targets');
 
-  // A column popover shows the entity's rejection with its reason
+  // The browse lens's card has no popover, but still shows the rejection
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  const personCard = page.locator('.dict-grid-card:has(.dict-grid-card-name:text-is("Person"))');
+  assert(await personCard.locator('[data-change-icon="rejected"]').count() === 1, 'a rejected entity\'s browse-lens card carries the rejected icon');
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await nicknameTag.waitFor({ timeout: 5_000 });
+
+  // A rejection on the entity holds its columns, so the column tag shows the rejected icon too, and says so in its tooltip
+  assert(await nicknameTag.locator('[data-change-icon="rejected"]').count() === 1 && (await nicknameTag.getAttribute('title'))?.includes('rejected') === true,
+    'a column of a rejected entity carries the rejected icon');
   await nicknameTag.click();
   await popover.waitFor();
   const columnRejected = await popover.innerText();
-  assert(columnRejected.includes('Rejected') && columnRejected.includes('Nickname is not needed yet.'), 'a column popover shows the entity rejection and its reason');
+  assert(columnRejected.includes('Person is rejected') && columnRejected.includes('Nickname is not needed yet.'), 'a column popover names the rejected entity and gives its reason');
   await page.keyboard.press('Escape');
 
   // Withdraw
@@ -169,6 +180,7 @@ try {
   await popover.locator('[data-action="withdraw"]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-ignatius="feedback-section"] [data-kind="reject"]').length === 0, null, { timeout: 10_000 });
   assert(await feedbackRows.count() === 1, 'withdrawing the rejection removes it from the panel');
+  assert(await nicknameTag.locator('[data-change-icon="rejected"]').count() === 0, 'withdrawing the rejection clears the column tag\'s rejected icon');
   assert((await panel.locator('.changes-panel-approve').innerText()).trim() === 'Approve', 'approve-all reads Approve again');
 
   // Sort order

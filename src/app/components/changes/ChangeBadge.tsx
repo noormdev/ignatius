@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import type { ChangeMark, ChangeSeverity, ExplainedChanges } from '../../logic/change-marks';
 import type { FlowDiagram } from '../../../flows/flow-parse';
-import type { ReviewedItem } from '../../../model/change-review';
+import type { FeedbackTarget, ReviewedItem } from '../../../model/change-review';
 import { approve, postFeedback, resolveFeedback, writeThenRefresh, type WriteResult } from '../../logic/review-api';
-import { popoverScope, rejectionOn, type PopoverScope } from '../../logic/review-targets';
+import { popoverScope, rejectionOn, type PopoverPart, type PopoverScope } from '../../logic/review-targets';
 import { absoluteTime, relativeTime } from '../../logic/relative-time';
-import { itemLabel } from './ChangesPanel';
+import { flowNames, itemLabel } from './ChangesPanel';
 import { Composer } from './Composer';
+import { CommentIcon } from './FeedbackControls';
+import { ChangeIcon, changeWords } from './ChangeIcon';
 import { useFixedPopover, type Placement } from './popover';
 import { useReviewActions } from './review-actions';
 
@@ -14,12 +16,14 @@ type Compose = 'comment' | 'reject';
 
 /** An entity's or flow node's change mark. Given `changes`, the badge is a button that opens a popover listing what
  *  changed, why, and, in a live viewer, buttons to approve, reject, or comment; `diagrams` names flow items by title.
- *  With `column`, `variant="tag"` is the small tag on a column row, scoped to that column's items. */
-export function ChangeBadge({ mark, changes, diagrams = null, column, variant = 'badge' }: {
+ *  With `part`, the popover is scoped to that column's or the examples' items; `variant="tag"` is the small tag on a row. */
+export function ChangeBadge({ mark, changes, rejected: heldBack = false, diagrams = null, part, variant = 'badge' }: {
   mark: ChangeMark | undefined;
   changes?: ExplainedChanges;
+  /** For a badge without `changes` (no popover): whether a rejection holds them. */
+  rejected?: boolean;
   diagrams?: FlowDiagram[] | null;
-  column?: string;
+  part?: PopoverPart;
   variant?: 'badge' | 'tag';
 }) {
   const [compose, setCompose] = useState<Compose | null>(null);
@@ -35,13 +39,18 @@ export function ChangeBadge({ mark, changes, diagrams = null, column, variant = 
   const className = tag
     ? 'change-tag change-tag--button'
     : `change-badge change-badge--${mark.change}${mark.unexplained ? ' change-badge--unexplained' : ''}`;
-  const text = tag ? mark.change : `${mark.change}${mark.unexplained ? ' · unexplained' : ''}`;
+  // A rejection on the entity or process holds every change under it, so each of their tags shows it.
+  const rejected = changes ? changes.items.some(item => item.rejected) : heldBack;
+  const words = `${changeWords(mark.change, mark.unexplained)}${rejected ? '; rejected' : ''}`;
+  const icons = (
+    <>
+      <ChangeIcon kind={mark.change} />
+      {mark.unexplained && <ChangeIcon kind="unexplained" />}
+      {rejected && <ChangeIcon kind="rejected" />}
+    </>
+  );
   if (!changes || changes.items.length === 0) {
-    return (
-      <span className={className} title={mark.unexplained ? 'Not covered by a change note' : undefined}>
-        {text}
-      </span>
-    );
+    return <span className={className} title={words}>{icons}</span>;
   }
 
   return (
@@ -50,21 +59,21 @@ export function ChangeBadge({ mark, changes, diagrams = null, column, variant = 
         type="button"
         className={tag ? className : `${className} change-badge--button`}
         aria-expanded={open}
-        title="Why did this change?"
+        title={`${words}. Click for why.`}
         onClick={e => {
           e.stopPropagation();
           setCompose(null);
           popover.toggle(e.currentTarget);
         }}
       >
-        {text} ▾
+        {icons}<span className="change-caret" aria-hidden="true">▾</span>
       </button>
       {popover.placement && (
         <ChangePopover
           changes={changes}
           placement={popover.placement}
           diagrams={diagrams}
-          column={column}
+          part={part}
           compose={compose}
           setCompose={setCompose}
           close={popover.close}
@@ -72,6 +81,11 @@ export function ChangeBadge({ mark, changes, diagrams = null, column, variant = 
       )}
     </span>
   );
+}
+
+function targetName(target: FeedbackTarget, diagrams: FlowDiagram[] | null): string {
+  if ('entity' in target) return target.entity;
+  return flowNames({ diagramPath: target.diagram, node: target.node }, diagrams).node ?? target.diagram;
 }
 
 function reasonLine(item: ReviewedItem, changes: ExplainedChanges) {
@@ -87,11 +101,11 @@ function reasonLine(item: ReviewedItem, changes: ExplainedChanges) {
   ));
 }
 
-function ChangePopover({ changes, placement, diagrams, column, compose, setCompose, close }: {
+function ChangePopover({ changes, placement, diagrams, part, compose, setCompose, close }: {
   changes: ExplainedChanges;
   placement: Placement;
   diagrams: FlowDiagram[] | null;
-  column?: string;
+  part?: PopoverPart;
   compose: Compose | null;
   setCompose: (next: Compose | null) => void;
   close: () => void;
@@ -99,9 +113,19 @@ function ChangePopover({ changes, placement, diagrams, column, compose, setCompo
   const { live, feedback, refresh } = useReviewActions();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const scope: PopoverScope | null = popoverScope(changes.items, column);
+  const scope: PopoverScope | null = popoverScope(changes.items, part);
   const approveRequest = scope?.approve ?? undefined;
-  const rejection = scope ? rejectionOn(feedback, scope.rejectTarget) : undefined;
+  const ownRejection = scope ? rejectionOn(feedback, scope.rejectTarget) : undefined;
+  // An arrow is held back with a rejected end node; that node's rejection is the one to show and withdraw.
+  const heldBy = ownRejection ? undefined : changes.items.flatMap(item => (item.scope === 'dataflow' && item.rejected
+    ? [item.from, item.to].flatMap(node => {
+      const found = rejectionOn(feedback, { diagram: item.diagramPath, node });
+      return found ? [{ node: flowNames({ diagramPath: item.diagramPath, node }, diagrams).node ?? node, rejection: found }] : [];
+    })
+    : []))[0];
+  const rejection = ownRejection ?? heldBy?.rejection;
+  // A column, examples, or example-row popover shows the rejection of the entity or process it belongs to.
+  const parent = part !== undefined && scope ? targetName(scope.rejectTarget, diagrams) : undefined;
   const rejected = changes.items.some(item => item.rejected);
   const anyReason = changes.items.some(item => item.reasons.length > 0);
 
@@ -139,7 +163,7 @@ function ChangePopover({ changes, placement, diagrams, column, compose, setCompo
       </ul>
       {rejected && (
         <div className="change-popover-rejected" data-ignatius="change-popover-rejected">
-          <strong>Rejected</strong>
+          <strong>{heldBy ? `Rejected with ${heldBy.node}` : parent ? `${parent} is rejected` : 'Rejected'}</strong>
           {rejection?.bodyHtml && <div className="md" dangerouslySetInnerHTML={{ __html: rejection.bodyHtml }} />}
         </div>
       )}
@@ -177,8 +201,8 @@ function ChangePopover({ changes, placement, diagrams, column, compose, setCompo
               Reject
             </button>
           )}
-          <button type="button" className="review-btn" data-action="comment" disabled={busy} onClick={() => setCompose('comment')}>
-            Comment
+          <button type="button" className="review-btn review-btn--icon" data-action="comment" aria-label="Comment" title="Comment" disabled={busy} onClick={() => setCompose('comment')}>
+            <CommentIcon />
           </button>
         </div>
       )}

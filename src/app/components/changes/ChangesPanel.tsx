@@ -3,6 +3,7 @@ import type { ChangeClaim, ChangeItem, ChangeReview, FeedbackTarget, ReviewedIte
 import { approve, writeThenRefresh } from '../../logic/review-api';
 import { popoverScope } from '../../logic/review-targets';
 import { absoluteTime, relativeTime } from '../../logic/relative-time';
+import { ChangeIcon } from './ChangeIcon';
 import { FeedbackEntry } from './FeedbackControls';
 import { useReviewActions } from './review-actions';
 import type { FlowDiagram } from '../../../flows/flow-parse';
@@ -26,9 +27,33 @@ function byStamp<T>(order: SortOrder, stampOf: (value: T) => string): (a: T, b: 
 }
 
 function targetLabel(target: FeedbackTarget, diagrams: FlowDiagram[] | null): string {
-  if ('entity' in target) return target.column === undefined ? target.entity : `${target.entity}.${target.column}`;
+  if ('entity' in target) {
+    if (target.examples) return `${target.entity} examples`;
+    return target.column === undefined ? target.entity : `${target.entity}.${target.column}`;
+  }
+  if (target.dataflow !== undefined) {
+    const [from = '', to = ''] = target.dataflow.split(' -> ');
+    return dataflowSubject({ diagramPath: target.diagram, from, to }, diagrams);
+  }
   const names = flowNames({ diagramPath: target.diagram, node: target.node }, diagrams);
   return names.node === undefined ? names.diagram : `${names.diagram} / ${names.node}`;
+}
+
+/** `Diagram / From → To` with display labels. */
+function dataflowSubject(arrow: { diagramPath: string; from: string; to: string }, diagrams: FlowDiagram[] | null): string {
+  const from = flowNames({ diagramPath: arrow.diagramPath, node: arrow.from }, diagrams);
+  const to = flowNames({ diagramPath: arrow.diagramPath, node: arrow.to }, diagrams);
+  return `${from.diagram} / ${from.node ?? arrow.from} → ${to.node ?? arrow.to}`;
+}
+
+/** A process example table's name with its counterpart's display label in place of the `kind:name` token. */
+function blockLabel(block: string, diagramPath: string, diagrams: FlowDiagram[] | null): string {
+  return block.split(' · ').map((part, i) => {
+    const colon = part.indexOf(':');
+    if (i !== 1 || colon < 0) return part;
+    const name = part.slice(colon + 1);
+    return flowNames({ diagramPath, node: name }, diagrams).node ?? name;
+  }).join(' · ');
 }
 
 function fieldList(fields: string[] | undefined): string {
@@ -39,7 +64,7 @@ type FlowItem = Extract<ChangeItem, { scope: 'flow' }>;
 
 /** Diagram titles and the node's display label, falling back to ids for what the current flows no longer hold.
  *  Without a `nodeKind` (feedback names none) the node is looked up among processes, externals, then stores. */
-function flowNames(
+export function flowNames(
   item: { diagramPath: string; node?: string; nodeKind?: FlowItem['nodeKind']; storeKind?: FlowItem['storeKind'] },
   diagrams: FlowDiagram[] | null,
 ): { diagram: string; node?: string } {
@@ -77,10 +102,14 @@ function labelSubject(item: ChangeItem, diagrams: FlowDiagram[] | null): string 
       return `${item.entity} — body`;
     case 'flow': {
       const names = flowNames(item, diagrams);
-      return names.node === undefined
-        ? `${names.diagram} — diagram`
-        : `${names.diagram} / ${names.node} — ${item.nodeKind ?? 'node'}`;
+      if (names.node === undefined) return `${names.diagram} — diagram`;
+      if (item.example) return `${names.diagram} / ${names.node} example ${blockLabel(item.example.block, item.diagramPath, diagrams)}, ${item.example.row} — row`;
+      return `${names.diagram} / ${names.node} — ${item.nodeKind ?? 'node'}`;
     }
+    case 'dataflow':
+      return `${dataflowSubject(item, diagrams)} — data flow`;
+    case 'example':
+      return `${item.entity} example ${item.row} — row`;
   }
 }
 
@@ -91,7 +120,7 @@ export function itemLabel(item: ChangeItem, diagrams: FlowDiagram[] | null): str
 function claimLabel(claim: ChangeClaim): string {
   const target = 'entity' in claim
     ? (claim.column === undefined ? claim.entity : `${claim.entity}.${claim.column}`)
-    : (claim.node === undefined ? claim.diagram : `${claim.diagram} / ${claim.node}`);
+    : `${claim.diagram}${claim.node !== undefined ? ` / ${claim.node}` : claim.dataflow !== undefined ? ` / ${claim.dataflow}` : ''}`;
   return `${target} — named in ${claim.note}, unchanged`;
 }
 
@@ -151,35 +180,42 @@ export function ChangesPanel({
   }
 
   function openItem(item: ReviewedItem) {
-    if (item.scope === 'flow') onOpenDiagram(item.diagramPath);
+    if (item.scope === 'flow' || item.scope === 'dataflow') onOpenDiagram(item.diagramPath);
     else onNavigateEntity(item.scope === 'relationship' ? item.source : item.entity);
   }
 
-  function itemRow(item: ReviewedItem) {
+  /** `used` counts keys already given out in this list: two arrows of one kind on the same pair share a name. */
+  function itemRow(item: ReviewedItem, used: Map<string, number>) {
     let key = itemLabel(item, null);
-    if (item.scope === 'flow') key = [item.diagramPath, item.nodeKind, item.storeKind, item.node, item.kind].join('|');
+    if (item.scope === 'flow') key = [item.diagramPath, item.nodeKind, item.storeKind, item.node, item.example?.block, item.example?.row, item.kind].join('|');
+    else if (item.scope === 'dataflow') key = [item.diagramPath, item.dataflow, item.kind, ...(item.fields ?? [])].join('|');
     else if (item.scope === 'relationship') key = `${key}|${JSON.stringify(item.on)}`;
+    const repeat = used.get(key) ?? 0;
+    used.set(key, repeat + 1);
+    if (repeat > 0) key = `${key}#${repeat}`;
     const className = `changes-panel-item changes-panel-item--${item.kind}`;
     // A removed diagram has nowhere to open.
     const openable = !(item.scope === 'flow' && item.node === undefined && item.kind === 'removed');
     const content = item.kind === 'removed'
       ? (
         <>
-          <span className="changes-panel-removed-icon" aria-hidden="true" />
+          <ChangeIcon kind="removed" spoken={false} />
           {labelSubject(item, flowDiagrams)} <span className="changes-panel-removed">removed</span>
         </>
       )
       : itemLabel(item, flowDiagrams);
     const reason = item.reasons.map(r => r.text).join(' · ');
     const request = item.scope === 'relationship' ? undefined : popoverScope([item])?.approve ?? undefined;
-    const entityName = item.scope === 'relationship' || item.scope === 'flow' ? undefined : item.entity;
-    const approveLabel = entityName === undefined ? 'Approve' : `Approve ${entityName}`;
-    const approveTitle = entityName === undefined ? undefined : `Approves every change on ${entityName}`;
+    // An example row's button approves what owns the rows, so it names the entity or process.
+    const ownerName = item.scope === 'flow' && item.example ? flowNames(item, flowDiagrams).node
+      : item.scope === 'relationship' || item.scope === 'flow' || item.scope === 'dataflow' ? undefined : item.entity;
+    const approveLabel = ownerName === undefined ? 'Approve' : `Approve ${ownerName}`;
+    const approveTitle = ownerName === undefined ? undefined : `Approves every change on ${ownerName}`;
     const body = (
       <>
         <span className="changes-panel-item-label">
           {content}
-          {item.rejected && <span className="changes-panel-chip changes-panel-chip--rejected">rejected</span>}
+          {item.rejected && <span className="changes-panel-chip changes-panel-chip--rejected" title="Rejected"><ChangeIcon kind="rejected" /></span>}
         </span>
         <span className="changes-panel-item-meta">
           {reason && <span className="changes-panel-reason" title={reason}>{reason}</span>}
@@ -202,7 +238,8 @@ export function ChangesPanel({
   }
 
   function itemList(list: ReviewedItem[]) {
-    return <ul className="changes-panel-items">{[...list].sort(byStamp(order, item => item.seenAt)).map(itemRow)}</ul>;
+    const used = new Map<string, number>();
+    return <ul className="changes-panel-items">{[...list].sort(byStamp(order, item => item.seenAt)).map(item => itemRow(item, used))}</ul>;
   }
 
   const toReview = items.length + claims.length + noteErrors.length + feedbackErrors.length;

@@ -31,7 +31,7 @@ import type { FlowViewMode, FlowCollapseLevel } from '../../hash-router';
 import type { Model } from '../../../model/parse';
 import type { ChangeReview, FeedbackTarget } from '../../../model/change-review';
 import { SYNTHETIC_DIAGRAM_IDS } from '../../../flows/flow-derive-levels';
-import { flowNodeMarks } from '../../logic/change-marks';
+import { dataflowChanges, drawnDataflowMarks, flowNodeChanges, flowNodeMarks } from '../../logic/change-marks';
 import type {
   FlowDiagram,
   FlowProcess,
@@ -131,9 +131,13 @@ export interface FlowChromeCallbacks {
  * An absent-entity `db:` token (`null` result) shows an empty-state doc rather
  * than a dead badge, matching the `flow.unknown_store` finding surface.
  */
-export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, onOpenDiagram, themeMode, allFlowNodeIds, onRegisterOpen, onDialogChange, nodeUsageIndex, entityModel }: {
+export function FlowSurface({ diagramPath, flowDiagrams, changeReview, svgProps, resolveDoc, onOpenEntity, onOpenDiagram, themeMode, allFlowNodeIds, onRegisterOpen, onDialogChange, nodeUsageIndex, entityModel }: {
+  /** The review as shown: null while "Highlight changes" is off, so the dialogs hide their tags as the canvas does. */
+  changeReview: ChangeReview | null;
   /** The shown diagram's id and every ancestor's, joined by `/`: the `diagramPath` change items and feedback carry. */
   diagramPath: string;
+  /** Every diagram, so change popovers name nodes by their titles. */
+  flowDiagrams: FlowDiagram[];
   svgProps: Omit<FlowDiagramSvgProps, 'onOpenDoc' | 'onOpenContract' | 'onOpenStack' | 'themeMode'>;
   resolveDoc: (token: string) => FlowDocResult | null;
   onOpenEntity?: (id: string) => void;
@@ -207,6 +211,12 @@ export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const review = changeReview;
+  // The derived context and system diagrams repeat the leaves' nodes; review and feedback name the leaves.
+  const reviewable = !SYNTHETIC_DIAGRAM_IDS.has(svgProps.diagram.id);
+  const nodeChanges = review && reviewable ? flowNodeChanges(review, diagramPath) : null;
+  const arrowChanges = review && reviewable ? dataflowChanges(review, diagramPath) : null;
+
   // A comment names a node of the diagram on screen; a node opened through a link from elsewhere has no target here.
   function nodeFeedbackTarget(node: FlowProcess | FlowExternal | FlowStoreRef): FeedbackTarget | undefined {
     const { diagram } = svgProps;
@@ -235,6 +245,8 @@ export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, o
     onDialogChange?.(null, 'left');
   };
 
+  const openNodeTarget = openResult?.kind === 'node' ? nodeFeedbackTarget(openResult.node) : undefined;
+
   return (
     <>
       <FlowDiagramSvg {...svgProps} themeMode={themeMode} onOpenDoc={open} onOpenContract={openContract} onOpenStack={openStack} />
@@ -249,7 +261,9 @@ export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, o
           canOpenToken={(tok) => resolveDoc(tok) !== null}
           nodeUsageIndex={nodeUsageIndex}
           diagramRef={openResult.diagramRef}
-          feedbackTarget={nodeFeedbackTarget(openResult.node)}
+          feedbackTarget={openNodeTarget}
+          changes={openNodeTarget ? nodeChanges?.get(nodeToken(openResult.node)) : undefined}
+          flowDiagrams={flowDiagrams}
           onOpenDiagram={onOpenDiagram && ((ref) => {
             setOpenResult(null);
             onDialogChange?.(null, 'left');
@@ -266,6 +280,7 @@ export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, o
           sourceLabel={openResult.sourceLabel}
           targetLabel={openResult.targetLabel}
           entityModel={entityModel}
+          review={reviewable ? { diagramPath, arrowChanges, diagrams: flowDiagrams } : undefined}
           onClose={close}
           onOpenEntity={open}
         />
@@ -277,6 +292,7 @@ export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, o
           processLabelById={openResult.processLabelById}
           clusters={svgProps.flowDataOpts?.clusters ?? []}
           groups={svgProps.flowDataOpts?.groups ?? {}}
+          review={reviewable ? { diagramPath, nodeChanges, diagrams: flowDiagrams } : undefined}
           onClose={close}
           onOpenEntity={open}
         />
@@ -554,6 +570,8 @@ export function initFlowGraphCore(
       root.render(
         createElement(FlowSurface, {
           diagramPath,
+          flowDiagrams: allDiagrams,
+          changeReview: currentChangeReview,
           resolveDoc,
           onOpenEntity,
           onOpenDiagram: selectDiagramById,
@@ -569,6 +587,7 @@ export function initFlowGraphCore(
             flowDataOpts,
             searchTokens: currentSearchTokens,
             changeMarks: currentChangeReview ? flowNodeMarks(currentChangeReview, diagram, diagramPath) : null,
+            edgeChangeMarks: currentChangeReview ? drawnDataflowMarks(currentChangeReview, diagramPath) : null,
             onDrill: handleDrill,
             onReady: () => {
               window.__IGNATIUS_FLOW_READY__ = true;

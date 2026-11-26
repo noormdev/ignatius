@@ -12,7 +12,10 @@ export function Composer({ label, submitLabel, required, onSubmit, onCancel }: {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const blocked = pending || (required && body.trim() === '');
+
   async function submit() {
+    if (blocked) return;
     setPending(true);
     setError(null);
     const failure = await onSubmit(body.trim());
@@ -32,11 +35,16 @@ export function Composer({ label, submitLabel, required, onSubmit, onCancel }: {
           autoFocus
           disabled={pending}
           onChange={e => setBody(e.target.value)}
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+            e.preventDefault();
+            void submit();
+          }}
         />
       </label>
       {error && <p className="review-error" role="alert">{error}</p>}
       <div className="review-composer-actions">
-        <button type="button" className="review-btn review-btn--primary" data-action="submit" disabled={pending || (required && body.trim() === '')} onClick={submit}>
+        <button type="button" className="review-btn review-btn--primary" data-action="submit" title="⌘/Ctrl + Enter" disabled={blocked} onClick={submit}>
           {pending ? 'Sending…' : submitLabel}
         </button>
         <button type="button" className="review-btn" data-action="cancel" disabled={pending} onClick={onCancel}>Cancel</button>

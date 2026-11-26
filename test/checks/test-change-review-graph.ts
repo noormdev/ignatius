@@ -382,13 +382,13 @@ try {
   const ghostItem = page.locator('.changes-panel-item', { hasText: 'PaymentAllocation — entity removed' });
   const removedRow = await ghostItem.evaluate(el => {
     const style = getComputedStyle(el);
-    const icon = el.querySelector('.changes-panel-removed-icon');
+    const icon = el.querySelector('[data-change-icon="removed"]');
     return {
       barStyle: style.borderLeftStyle,
       barColor: style.borderLeftColor,
       wordColor: getComputedStyle(el.querySelector('.changes-panel-removed') ?? el).color,
-      icon: icon ? getComputedStyle(icon, '::before').content : null,
-      iconFill: icon ? getComputedStyle(icon, '::before').backgroundColor : null,
+      icon: icon !== null,
+      iconColor: icon ? getComputedStyle(icon).color : null,
       light: document.documentElement.classList.contains('theme-light'),
     };
   });
@@ -396,7 +396,7 @@ try {
   const warningText = removedRow.light ? warningRed : 'rgb(248, 113, 113)';
   assert(removedRow.barStyle === 'solid' && removedRow.barColor === warningRed && removedRow.wordColor === warningText,
     'SC10: a removed row has a solid red bar and a red "removed" readable on the theme', JSON.stringify(removedRow));
-  assert(removedRow.icon === '"✕"' && removedRow.iconFill === warningRed, 'SC10: a removed row leads with the ghost badge\'s red ✕', JSON.stringify(removedRow));
+  assert(removedRow.icon && removedRow.iconColor === warningText, 'SC10: a removed row leads with the red square-minus icon', JSON.stringify(removedRow));
   await ghostItem.click();
   await selectedIs('PaymentAllocation');
   let selected = await page.evaluate(() => window.__IGNATIUS_CY__!.nodes(':selected').map(n => n.id()));

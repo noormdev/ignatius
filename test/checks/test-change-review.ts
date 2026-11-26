@@ -167,13 +167,12 @@ check('identical snapshots produce no items', diffSnapshots(base(), base()).leng
   invoice.group = 'billing';
   invoice.description = 'Changed';
   invoice.classification = 'Dependent';
-  invoice.examples = [{ invoice_id: 2, name: 'two' }];
   const item = only(diffSnapshots(base(), current));
   const fields = item?.scope === 'entity' ? [...(item.fields ?? [])].sort() : [];
   check(
     'entity attribute changes yield one changed entity item naming the fields',
     item?.scope === 'entity' && item.kind === 'changed'
-      && JSON.stringify(fields) === JSON.stringify(['classification', 'description', 'examples', 'group']),
+      && JSON.stringify(fields) === JSON.stringify(['classification', 'description', 'group']),
     item,
   );
 }
@@ -390,12 +389,14 @@ check('identical snapshots produce no items', diffSnapshots(base(), base()).leng
   billCustomer.outputs = [flowEdge('proc:bill-customer', 'db:Receipt', 'order-to-cash')];
   at(at(current.flows, 0).externals, 0).description = 'Buyer';
   at(current.flows, 0).storeRefs = [];
+  at(current.flows, 0).edges = [flowEdge('proc:bill-customer', 'db:Receipt', 'order-to-cash')];
   const items = diffSnapshots(base(), current);
   const changedProcess = items.find(i => i.scope === 'flow' && i.node === 'bill-customer');
   check(
-    'changed process names label and outputs',
+    'changed process names its label; its arrows are their own items',
     changedProcess?.scope === 'flow' && changedProcess.kind === 'changed'
-      && JSON.stringify([...(changedProcess.fields ?? [])].sort()) === JSON.stringify(['label', 'outputs']),
+      && JSON.stringify(changedProcess.fields) === JSON.stringify(['label'])
+      && items.some(i => i.scope === 'dataflow' && i.kind === 'added' && i.dataflow === 'bill-customer -> Receipt'),
     items,
   );
   check('changed external yields a changed flow item', items.some(i => i.scope === 'flow' && i.kind === 'changed' && i.node === 'Customer'), items);
@@ -536,7 +537,8 @@ function note(file: string, entities: Record<string, string[]>, flows: Record<st
     title: file,
     entities,
     flows,
-    reasons: { entities: {}, columns: {}, diagrams: {}, nodes: {} },
+    dataflows: {},
+    reasons: { entities: {}, columns: {}, diagrams: {}, nodes: {}, dataflows: {}, examples: {} },
     addresses: [],
     writtenAt: '2026-01-01T00:00:00.000Z',
     bodyHtml: '',
@@ -819,7 +821,7 @@ function editedBase(): ModelSnapshot {
   const note = noteOf('s.md', 'entities:\n  Invoice: [name]\n  Payment: [amount]\nflows:\n  order-to-cash: [bill-customer, ghost]');
   const unapproved = crossCheck(items, [note], base().model);
   check('names with no change item are claims', unapproved.claims.length === 2, unapproved.claims);
-  const approved = { entities: ['Payment'], nodes: [{ diagramPath: 'order-to-cash', node: 'ghost' }] };
+  const approved = { entities: ['Payment'], nodes: [{ diagramPath: 'order-to-cash', node: 'ghost' }], dataflows: [] };
   const review = crossCheck(items, [note], base().model, { approved });
   check('approved entities and nodes are not reported as named but unchanged', review.claims.length === 0, review.claims);
 }

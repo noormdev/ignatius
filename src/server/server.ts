@@ -175,7 +175,7 @@ export function serveCommand(modelsDir: string, opts: { port?: number } = {}): S
           }
         }
         const targets = parseApproveTargets(body);
-        if (targets === null) return new Response('Approve request needs { entities?, nodes?, diagrams? }', { status: 400 });
+        if (targets === null) return new Response('Approve request needs { entities?, nodes?, diagrams?, dataflows? }', { status: 400 });
         try {
           const counts = targets === 'all' ? await approveAll(modelsDir) : await approveTargets(modelsDir, targets);
           broadcast('model-changed');

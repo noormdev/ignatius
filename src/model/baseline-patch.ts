@@ -2,11 +2,14 @@ import { FLOW_STORE_KINDS, type FlowDiagram, type FlowStoreRef } from '../flows/
 import { SYNTHETIC_DIAGRAM_IDS } from '../flows/flow-derive-levels';
 import { isRecord } from '../flows/flow-markdown';
 import type { ModelEdge, ModelNode } from './parse';
-import { diffSnapshots, displayDiagramPath, itemKey, touchesEntity, type ChangeItem, type ModelSnapshot } from './change-review';
+import { dataflowName, diffSnapshots, displayDiagramPath, itemKey, normalizeDataflowName, touchesEntity, type ChangeItem, type ModelSnapshot } from './change-review';
 
 export type ApproveNode = { diagramPath: string; node: string; storeKind?: FlowStoreRef['kind'] };
 
-export type ApproveTargets = { entities: string[]; nodes: ApproveNode[]; diagrams: string[] };
+/** Every arrow named `<from> -> <to>` in the diagram. */
+export type ApproveDataflow = { diagramPath: string; dataflow: string };
+
+export type ApproveTargets = { entities: string[]; nodes: ApproveNode[]; diagrams: string[]; dataflows: ApproveDataflow[] };
 
 /** The request cannot be applied; nothing was written. */
 export class ApproveError extends Error {}
@@ -31,16 +34,29 @@ function readNodes(value: unknown): ApproveNode[] | null {
   return nodes;
 }
 
-/** A request body as targets; 'all' when it names none of entities, nodes, diagrams; null when malformed. */
+function readDataflows(value: unknown): ApproveDataflow[] | null {
+  if (!Array.isArray(value)) return null;
+  const dataflows: ApproveDataflow[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry['diagramPath'] !== 'string' || typeof entry['dataflow'] !== 'string') return null;
+    const dataflow = normalizeDataflowName(entry['dataflow']);
+    if (dataflow === null) return null;
+    dataflows.push({ diagramPath: entry['diagramPath'], dataflow });
+  }
+  return dataflows;
+}
+
+/** A request body as targets; 'all' when it names none of entities, nodes, diagrams, dataflows; null when malformed. */
 export function parseApproveTargets(body: unknown): ApproveTargets | 'all' | null {
   if (!isRecord(body)) return null;
-  const { entities, nodes, diagrams } = body;
-  if (entities === undefined && nodes === undefined && diagrams === undefined) return 'all';
+  const { entities, nodes, diagrams, dataflows } = body;
+  if (entities === undefined && nodes === undefined && diagrams === undefined && dataflows === undefined) return 'all';
   const readEntities = entities === undefined ? [] : isStringList(entities) ? entities : null;
   const readDiagrams = diagrams === undefined ? [] : isStringList(diagrams) ? diagrams : null;
   const readNodeList = nodes === undefined ? [] : readNodes(nodes);
-  if (readEntities === null || readDiagrams === null || readNodeList === null) return null;
-  return { entities: readEntities, nodes: readNodeList, diagrams: readDiagrams };
+  const readDataflowList = dataflows === undefined ? [] : readDataflows(dataflows);
+  if (readEntities === null || readDiagrams === null || readNodeList === null || readDataflowList === null) return null;
+  return { entities: readEntities, nodes: readNodeList, diagrams: readDiagrams, dataflows: readDataflowList };
 }
 
 function diagramAt(diagrams: FlowDiagram[], path: string): FlowDiagram | undefined {
@@ -109,6 +125,10 @@ function hasNode(diagram: FlowDiagram | undefined, node: string): boolean {
   return diagram !== undefined && (diagram.processes.some(p => p.id === node) || diagram.externals.some(e => e.id === node) || diagram.storeRefs.some(s => s.name === node));
 }
 
+function hasDataflow(diagram: FlowDiagram | undefined, dataflow: string): boolean {
+  return diagram !== undefined && diagram.edges.some(edge => dataflowName(edge) === dataflow);
+}
+
 function assertKnown(baseline: ModelSnapshot, current: ModelSnapshot, targets: ApproveTargets): void {
   for (const entity of targets.entities) {
     if (![...baseline.model.nodes, ...current.model.nodes].some(n => n.id === entity)) throw new ApproveError('Unknown entity "' + entity + '"');
@@ -120,6 +140,11 @@ function assertKnown(baseline: ModelSnapshot, current: ModelSnapshot, targets: A
   }
   for (const path of targets.diagrams) {
     if (diagramAt(baseline.flows, path) === undefined && diagramAt(current.flows, path) === undefined) throw new ApproveError('Unknown diagram "' + displayDiagramPath(path) + '"');
+  }
+  for (const { diagramPath, dataflow } of targets.dataflows) {
+    if (!hasDataflow(diagramAt(baseline.flows, diagramPath), dataflow) && !hasDataflow(diagramAt(current.flows, diagramPath), dataflow)) {
+      throw new ApproveError('Unknown data flow "' + displayDiagramPath(diagramPath) + '/' + dataflow + '"');
+    }
   }
 }
 
@@ -172,11 +197,22 @@ export function patchBaseline(
     }
     patchNode(was, now, target);
   }
+  for (const target of targets.dataflows) {
+    const was = diagramAt(flows, target.diagramPath);
+    const now = diagramAt(current.flows, target.diagramPath);
+    if (was === undefined || now === undefined) {
+      throw new ApproveError('Diagram "' + displayDiagramPath(target.diagramPath) + '" is not in both the baseline and the current model');
+    }
+    was.edges = swap(was.edges, now.edges, edge => dataflowName(edge) === target.dataflow);
+  }
   const byDepth = [...targets.diagrams].sort((a, b) => a.split('/').length - b.split('/').length);
   for (const path of byDepth) patchDiagram(flows, current.flows, path);
 
   const patched: ModelSnapshot = { version: 1, model: { ...baseline.model, nodes, edges, subtypeClusters }, flows };
   const onTarget = (item: ChangeItem): boolean => {
+    if (item.scope === 'dataflow') {
+      return targets.dataflows.some(t => t.diagramPath === item.diagramPath && t.dataflow === item.dataflow);
+    }
     if (item.scope === 'flow') {
       if (item.node === undefined) return targets.diagrams.includes(item.diagramPath);
       return targets.nodes.some(t => t.diagramPath === item.diagramPath && t.node === item.node && (t.storeKind === undefined || t.storeKind === item.storeKind));

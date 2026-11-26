@@ -3,7 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { stringify } from 'yaml';
 import { isRecord, md, parseFrontmatter } from '../flows/flow-markdown';
-import { displayDiagramPath, flattenDiagrams, itemOnTarget, type ChangeItem, type ChangeNote, type ChangeNoteError, type Feedback, type FeedbackTarget, type ModelSnapshot } from './change-review';
+import { dataflowName, displayDiagramPath, flattenDiagrams, itemOnTarget, normalizeDataflowName, type ChangeItem, type ChangeNote, type ChangeNoteError, type Feedback, type FeedbackTarget, type ModelSnapshot } from './change-review';
 
 export type FeedbackInput = { kind: Feedback['kind']; target: FeedbackTarget; body: string };
 
@@ -22,21 +22,30 @@ function feedbackDir(modelDir: string): string {
   return join(modelDir, '.ignatius', 'feedback');
 }
 
-/** The spelling the CLI takes: `Entity`, `Entity.column`, `diagram`, `diagram/node`, with diagrams as authored. */
+/** `Entity`, `Entity.column`, `Entity examples`, `diagram`, `diagram/node`, `diagram/from -> to`, with diagrams as authored. */
 export function targetLabel(target: FeedbackTarget): string {
-  if ('entity' in target) return target.column === undefined ? target.entity : target.entity + '.' + target.column;
+  if ('entity' in target) {
+    if (target.examples) return target.entity + ' examples';
+    return target.column === undefined ? target.entity : target.entity + '.' + target.column;
+  }
   const diagram = displayDiagramPath(target.diagram);
-  return target.node === undefined ? diagram : diagram + '/' + target.node;
+  const leaf = target.node ?? target.dataflow;
+  return leaf === undefined ? diagram : diagram + '/' + leaf;
 }
 
 function readTarget(value: unknown): FeedbackTarget | null {
   if (!isRecord(value)) return null;
-  const { entity, column, diagram, node } = value;
-  if (typeof entity === 'string' && entity !== '' && diagram === undefined && node === undefined) {
+  const { entity, column, examples, diagram, node, dataflow } = value;
+  if (typeof entity === 'string' && entity !== '' && diagram === undefined && node === undefined && dataflow === undefined) {
+    if (examples !== undefined) return examples === true && column === undefined ? { entity, examples: true } : null;
     if (column === undefined) return { entity };
     return typeof column === 'string' && column !== '' ? { entity, column } : null;
   }
-  if (typeof diagram === 'string' && diagram !== '' && entity === undefined && column === undefined) {
+  if (typeof diagram === 'string' && diagram !== '' && entity === undefined && column === undefined && examples === undefined) {
+    if (dataflow !== undefined) {
+      const name = typeof dataflow === 'string' && node === undefined ? normalizeDataflowName(dataflow) : null;
+      return name === null ? null : { diagram, dataflow: name };
+    }
     if (node === undefined) return { diagram };
     return typeof node === 'string' && node !== '' ? { diagram, node } : null;
   }
@@ -69,7 +78,7 @@ function parseFeedback(file: string, text: string): Feedback | ChangeNoteError {
   const kind = frontmatter['kind'];
   if (!isKind(kind)) return { file, error: '`kind` must be comment or reject' };
   const target = readTarget(frontmatter['target']);
-  if (target === null) return { file, error: '`target` must name an entity (with optional column) or a diagram (with optional node)' };
+  if (target === null) return { file, error: '`target` must name an entity (with an optional column or examples) or a diagram (with an optional node or dataflow)' };
   const created = frontmatter['created'];
   if (typeof created !== 'string') return { file, error: '`created` must be an ISO time string' };
   return { id, kind, target, created, body, bodyHtml: md.render(body), addressedBy: [] };
@@ -103,7 +112,8 @@ function exists(target: FeedbackTarget, current: ModelSnapshot): boolean {
   }
   const diagram = flattenDiagrams(current.flows).get(target.diagram);
   if (diagram === undefined) return false;
-  const { node } = target;
+  const { node, dataflow } = target;
+  if (dataflow !== undefined) return diagram.edges.some(edge => dataflowName(edge) === dataflow);
   if (node === undefined) return true;
   return diagram.processes.some(p => p.id === node) || diagram.externals.some(e => e.id === node) || diagram.storeRefs.some(s => s.name === node);
 }
@@ -115,7 +125,7 @@ export function feedbackProblem(input: FeedbackInput, current: ModelSnapshot, it
     if (body.trim() === '') return 'A comment needs text';
     return exists(target, current) ? null : 'Comment target is not in the current model: ' + targetLabel(target);
   }
-  if ('entity' in target && target.column !== undefined) return 'Only an entity, a flow node, or a diagram can be rejected';
+  if ('entity' in target && (target.column !== undefined || target.examples)) return 'Only an entity, a flow node, a data flow, or a diagram can be rejected';
   return items.some(item => itemOnTarget(item, target)) ? null : 'Nothing is pending on ' + targetLabel(target) + ' to reject';
 }
 
