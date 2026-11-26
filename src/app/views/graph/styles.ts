@@ -57,11 +57,14 @@ export function buildStyles(groups: Record<string, GroupConfig>, theme: ThemeCon
       selector: 'node[cluster = "true"]',
       style: {
         'shape': 'round-rectangle',
-        'background-color': 'transparent',
+        // Layout-only: the compound keeps a subtype family together for fCoSE/ELK.
+        // A spread-out family's box spans much of the canvas, so it must never draw,
+        // take hover (which fades everything outside it), tap, or drag.
         'background-opacity': 0,
-        'border-width': 1,
-        'border-color': blendHex(p.background, p.surface, 0.5),
-        'border-opacity': 0.4,
+        'border-width': 0,
+        'overlay-opacity': 0,
+        'underlay-opacity': 0,
+        'events': 'no',
         'padding': '10px' as unknown as number,
         'label': '',
       },
