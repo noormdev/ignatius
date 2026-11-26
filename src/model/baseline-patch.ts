@@ -2,7 +2,7 @@ import { FLOW_STORE_KINDS, type FlowDiagram, type FlowStoreRef } from '../flows/
 import { SYNTHETIC_DIAGRAM_IDS } from '../flows/flow-derive-levels';
 import { isRecord } from '../flows/flow-markdown';
 import type { ModelEdge, ModelNode } from './parse';
-import { diffSnapshots, itemKey, touchesEntity, type ChangeItem, type ModelSnapshot } from './change-review';
+import { diffSnapshots, displayDiagramPath, itemKey, touchesEntity, type ChangeItem, type ModelSnapshot } from './change-review';
 
 export type ApproveNode = { diagramPath: string; node: string; storeKind?: FlowStoreRef['kind'] };
 
@@ -73,7 +73,7 @@ function siblingsFor(flows: FlowDiagram[], currentFlows: FlowDiagram[], parentSe
       const path = parentSegments.slice(0, index + 1).join('/');
       const source = diagramAt(currentFlows, path);
       if (source === undefined || !SYNTHETIC_DIAGRAM_IDS.has(segment)) {
-        throw new ApproveError('The parent of diagram "' + parentSegments.join('/') + '/..." is not in the baseline; approve it first');
+        throw new ApproveError('The parent of diagram "' + displayDiagramPath(parentSegments.join('/')) + '/..." is not in the baseline; approve it first');
       }
       parent = { ...source, subDfds: [] };
       siblings.push(parent);
@@ -115,11 +115,11 @@ function assertKnown(baseline: ModelSnapshot, current: ModelSnapshot, targets: A
   }
   for (const { diagramPath, node } of targets.nodes) {
     if (!hasNode(diagramAt(baseline.flows, diagramPath), node) && !hasNode(diagramAt(current.flows, diagramPath), node)) {
-      throw new ApproveError('Unknown flow node "' + diagramPath + '/' + node + '"');
+      throw new ApproveError('Unknown flow node "' + displayDiagramPath(diagramPath) + '/' + node + '"');
     }
   }
   for (const path of targets.diagrams) {
-    if (diagramAt(baseline.flows, path) === undefined && diagramAt(current.flows, path) === undefined) throw new ApproveError('Unknown diagram "' + path + '"');
+    if (diagramAt(baseline.flows, path) === undefined && diagramAt(current.flows, path) === undefined) throw new ApproveError('Unknown diagram "' + displayDiagramPath(path) + '"');
   }
 }
 
@@ -168,7 +168,7 @@ export function patchBaseline(
     const was = diagramAt(flows, target.diagramPath);
     const now = diagramAt(current.flows, target.diagramPath);
     if (was === undefined || now === undefined) {
-      throw new ApproveError('Diagram "' + target.diagramPath + '" is not in both the baseline and the current model');
+      throw new ApproveError('Diagram "' + displayDiagramPath(target.diagramPath) + '" is not in both the baseline and the current model');
     }
     patchNode(was, now, target);
   }

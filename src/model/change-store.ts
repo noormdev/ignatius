@@ -11,6 +11,7 @@ import {
   diffSnapshots,
   itemKey,
   itemOnTarget,
+  lastSegment,
   parseChangeNote,
   resolveDiagramPath,
   touchesEntity,
@@ -121,7 +122,7 @@ function exclusive<T>(modelDir: string, task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** What serve has seen of the pending items: when each first appeared, and the targets approved piecemeal since the last full approve. */
+/** What serve has seen of the pending items: when each first appeared, and the targets approved piecemeal. A full approve clears the targets; until then each is dropped once no surviving note names it (see `pruneApproved`). */
 type SeenState = { items: Record<string, string>; approved: ApprovedTargets };
 
 function seenPath(modelDir: string): string {
@@ -153,6 +154,16 @@ async function readSeen(modelDir: string): Promise<SeenState> {
   return { items, approved: { entities, nodes: readApprovedNodes(approved['nodes']) } };
 }
 
+/** Keeps an approved target only while a surviving note still names it. */
+function pruneApproved(approved: ApprovedTargets, notes: ChangeNote[]): ApprovedTargets {
+  const entities = new Set(notes.flatMap(note => Object.keys(note.entities)));
+  const diagrams = new Set(notes.flatMap(note => Object.keys(note.flows)));
+  return {
+    entities: approved.entities.filter(entity => entities.has(entity)),
+    nodes: approved.nodes.filter(target => diagrams.has(lastSegment(target.diagramPath))),
+  };
+}
+
 async function writeSeen(modelDir: string, state: SeenState): Promise<void> {
   await mkdir(join(modelDir, IGNATIUS_DIR), { recursive: true });
   const path = seenPath(modelDir);
@@ -176,7 +187,7 @@ async function sourceTime(modelDir: string, item: ChangeItem, current: ModelSnap
 }
 
 /** New items take their source file's mtime when `fromSource`, else now. */
-async function stampItems(modelDir: string, items: ChangeItem[], current: ModelSnapshot, baseline: ModelSnapshot, fromSource: boolean): Promise<{ stored: SeenState; stamped: SeenState }> {
+async function stampItems(modelDir: string, items: ChangeItem[], current: ModelSnapshot, baseline: ModelSnapshot, fromSource: boolean, notes: ChangeNote[]): Promise<{ stored: SeenState; stamped: SeenState }> {
   const stored = await readSeen(modelDir);
   const now = new Date().toISOString();
   const stamps: Record<string, string> = {};
@@ -184,7 +195,7 @@ async function stampItems(modelDir: string, items: ChangeItem[], current: ModelS
     const key = itemKey(item);
     stamps[key] = stored.items[key] ?? (fromSource ? await sourceTime(modelDir, item, current, baseline) : null) ?? now;
   }
-  return { stored, stamped: { items: stamps, approved: stored.approved } };
+  return { stored, stamped: { items: stamps, approved: pruneApproved(stored.approved, notes) } };
 }
 
 async function noteFiles(modelDir: string): Promise<string[]> {
@@ -216,16 +227,16 @@ export async function buildReview(modelDir: string, model?: Model): Promise<Chan
 
 async function reviewAgainst(modelDir: string, baseline: ModelSnapshot, current: ModelSnapshot, persist: boolean): Promise<ChangeReview> {
   const items = diffSnapshots(baseline, current);
+  const parsedNotes = await loadNotes(modelDir);
+  const notes = parsedNotes.filter((note): note is ChangeNote => !('error' in note));
   const { stamped } = persist
     ? await exclusive(modelDir, async () => {
-        const result = await stampItems(modelDir, items, current, baseline, true);
+        const result = await stampItems(modelDir, items, current, baseline, true, notes);
         if (canonical(result.stored) !== canonical(result.stamped)) await writeSeen(modelDir, result.stamped);
         return result;
       })
-    : await stampItems(modelDir, items, current, baseline, false);
+    : await stampItems(modelDir, items, current, baseline, false, notes);
 
-  const parsedNotes = await loadNotes(modelDir);
-  const notes = parsedNotes.filter((note): note is ChangeNote => !('error' in note));
   const { feedback, feedbackErrors } = await loadFeedback(modelDir, notes);
   const review = crossCheck(items, parsedNotes, baseline.model, {
     approved: stamped.approved,
@@ -319,6 +330,10 @@ export async function approveTargets(modelDir: string, targets: ApproveTargets, 
   const notes = (await loadNotes(modelDir)).filter((note): note is ChangeNote => !('error' in note));
   const resolvedNotes = notes.filter(note => namesAllResolved(note, remaining));
   await Promise.all(resolvedNotes.map(note => rm(join(changesDir(modelDir), note.file))));
+  await exclusive(modelDir, async () => {
+    const stored = await readSeen(modelDir);
+    await writeSeen(modelDir, { ...stored, approved: pruneApproved(stored.approved, notes.filter(note => !resolvedNotes.includes(note))) });
+  });
   return { items: before - remaining.length, notes: resolvedNotes.length };
 }
 

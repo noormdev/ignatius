@@ -182,7 +182,7 @@ check('approve all then empties the diff', (await buildReview(dir)).items.length
   await createFeedback(d, { kind: 'reject', target: { entity: 'Subscription' }, body: '' });
   await createFeedback(d, { kind: 'reject', target: { diagram: OTC, node: 'Collect-Payment' }, body: '' });
   const rest = run();
-  check('CLI approve with no targets approves all but names the skipped', rest.status === 0 && rest.stdout.includes('Skipped') && rest.stdout.includes('Subscription'), rest.stdout + rest.stderr);
+  check('CLI approve with no targets approves all but names the skipped', rest.status === 0 && rest.stdout.includes('Skipped: ') && !rest.stdout.includes('Skipped rejected') && rest.stdout.includes('Subscription'), rest.stdout + rest.stderr);
   check('the skipped list names a node by its authored diagram path', rest.stdout.includes('order-to-cash/Collect-Payment') && !rest.stdout.includes('__context__'), rest.stdout);
   check('CLI approve all left only the rejected items', (await buildReview(d)).items.every(i => i.rejected));
   const entityFlag = run('--entity', '--node', 'order-to-cash/Collect-Payment');
@@ -190,6 +190,8 @@ check('approve all then empties the diff', (await buildReview(dir)).items.length
   check('a flag value never swallows the next flag', !(seenAfter.approved?.entities ?? []).some(e => e.startsWith('--')), { out: entityFlag.stdout + entityFlag.stderr, seenAfter });
   const typo = run('--entity', 'Subscripton');
   check('CLI approve of an unknown entity exits 1 and approves nothing', typo.status === 1 && typo.stderr.includes('Subscripton'), typo.stdout + typo.stderr);
+  const badNode = run('--node', 'order-to-cash/Nope');
+  check('CLI approve of an unknown node names it the way it was typed', badNode.status === 1 && badNode.stderr.includes('"order-to-cash/Nope"') && !badNode.stderr.includes('__context__'), badNode.stderr);
 }
 
 const AUDIT_CHILD = AUDIT + '/Log-Event';
@@ -309,6 +311,7 @@ async function refusal(run: () => Promise<unknown>): Promise<Error | null> {
   for (const file of ['identity/Person', 'identity/Party', 'identity/Business', 'identity/Identity', 'identity/SSN', 'catalog/Product', 'catalog/Subscription', 'transactional/Payment', 'transactional/SalesOrder', 'transactional/SalesInvoice']) {
     addColumn(d, 'data/' + file + '.md', 'extra');
   }
+  writeNote(d, 'keep.md', '---\ntitle: Keep\nentities:\n  Person: [extra]\n  Product: [extra]\n---\n');
   const racers: Promise<unknown>[] = [];
   const approving = approveTargets(d, { ...none, entities: ['Person'] });
   for (let i = 0; i < 150; i++) {
@@ -339,6 +342,38 @@ async function refusal(run: () => Promise<unknown>): Promise<Error | null> {
   const refused = await refusal(() => approveTargets(d, { ...none, diagrams: [OTC] }));
   check('approving a removed diagram whose sub-DFD is rejected names that sub-DFD', refused instanceof ApproveError && refused.message.includes('order-to-cash/Create-Sales-Order') && !refused.message.includes('__context__'), refused?.message);
   check('a refused approve leaves both diagrams pending', (await buildReview(d)).items.filter(i => i.scope === 'flow' && i.node === undefined).length === 2);
+}
+
+{
+  const d = copyFixture();
+  await ensureBaseline(d);
+  addColumn(d, 'data/identity/Business.md', 'extra');
+  addColumn(d, 'data/identity/Person.md', 'extra');
+  writeNote(d, 'both.md', '---\ntitle: Both\nentities:\n  Business: [extra]\n  Person: [extra]\n---\n');
+  await approveTargets(d, { ...none, entities: ['Business'] });
+  check('setup: a note naming the still-pending Person survives', noteFiles(d).includes('both.md'), noteFiles(d));
+  rmSync(join(d, '.ignatius/changes/both.md'));
+  await buildReview(d);
+  writeNote(d, 'again.md', '---\ntitle: Again\nentities:\n  Business: [extra]\n---\n');
+  const claims = (await buildReview(d)).claims;
+  check('an approved target no surviving note names no longer exempts a later note', claims.some(c => c.entity === 'Business'), claims);
+}
+
+{
+  const d = copyFixture();
+  await ensureBaseline(d);
+  edit(d, 'flows/order-to-cash/Issue-Invoice.md', 'Bills a placed order', 'Bills the placed order');
+  writeFileSync(join(d, 'flows/order-to-cash/Archive-Order.md'), '---\nprocess: Archive Order\ninputs:\n  - from: db:SalesOrder\n    data: sales_order_id\noutputs:\n  - to: db:SalesInvoice\n    data: sales_invoice_id\n---\n\nArchives.\n');
+  writeNote(d, 'flow.md', '---\ntitle: Flow\nflows:\n  order-to-cash: [Issue-Invoice, Archive-Order]\n---\n');
+  await approveTargets(d, { ...none, nodes: [{ diagramPath: OTC, node: 'Issue-Invoice' }] });
+  check('setup: a note naming the still-pending Archive-Order survives', noteFiles(d).includes('flow.md'), noteFiles(d));
+  const kept = (await buildReview(d)).claims;
+  check('an approved node is no claim while a surviving note names its diagram', !kept.some(c => c.node === 'Issue-Invoice'), kept);
+  rmSync(join(d, '.ignatius/changes/flow.md'));
+  await buildReview(d);
+  writeNote(d, 'again.md', '---\ntitle: Again\nflows:\n  order-to-cash: [Issue-Invoice]\n---\n');
+  const later = (await buildReview(d)).claims;
+  check('an approved node no surviving note names no longer exempts a later note', later.some(c => c.node === 'Issue-Invoice'), later);
 }
 
 finish('partial approve');

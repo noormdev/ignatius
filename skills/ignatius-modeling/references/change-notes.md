@@ -1,6 +1,6 @@
 ## Change notes
 
-`ignatius serve` diffs the model against a baseline the user last approved and marks every added, changed, and removed entity, column, relationship, and flow node. A change note tells the reviewer why those changes happened. The user reads the notes in the Changes panel, then accepts the whole state with `ignatius approve` (or the panel's Approve button), which rewrites the baseline and deletes the notes.
+`ignatius serve` diffs the model against a baseline the user last approved and marks every added, changed, and removed entity, column, relationship, and flow node. A change note tells the reviewer why those changes happened. The user reads the notes in the Changes panel and accepts the state with the panel's Approve button or `ignatius approve`, either for everything or for one entity or flow node at a time. Approving rewrites the baseline and deletes the notes it resolved. The user can also reject an entity or node and leave comments; those come back to you as feedback (see [Feedback from the reviewer](#feedback-from-the-reviewer)).
 
 ### When to write one
 
@@ -28,10 +28,36 @@ Never run `ignatius approve` after editing: that accepts your edits, which is th
 
 **Why:** without a baseline, the first `serve` takes the edited files as the starting point, so the session's changes never show for review.
 
+### Feedback from the reviewer
+
+Right after the baseline check, and before the first write to an existing model, run:
+
+```bash
+ignatius feedback <model-root>
+```
+
+It lists the user's open feedback from `.ignatius/feedback/`, rejections first, then comments, oldest first. Each item is one line, then its text indented below:
+
+```
+c3f9a0c1  reject  Invoice  2026-11-26T14:02:11.000Z
+    Totals must stay on the statement; keep line_total out of Invoice.
+```
+
+The target reads `Entity`, `Entity.column`, `diagram`, or `diagram/node`. `ignatius feedback <model-root> --json` prints the same items as JSON. With nothing open it prints `No open feedback.`.
+
+- Handle every rejection first, then the comments. A rejection means the user did not accept the change on that entity or node; read the reason, then rework or revert it. A comment is a question or a request about the target; answer it in the model, or in the note body when no file needs to change.
+- Put the id of each item you acted on under `addresses:` in this session's note. The panel then shows "addressed in <note title>" beside the item.
+- A session that only answers feedback and changes no file still writes a note: `title`, `addresses`, and a body saying what you did.
+- Never delete or edit a file in `.ignatius/feedback/`. The user resolves feedback with the Resolve button; until then it stays open, and a rejected entity or node stays held back from "approve all".
+- Never run `ignatius approve` to accept rework; the only approve you run is the no-baseline step above. Accepting the rework is the user's act.
+
+**Why:** the user decided something in the viewer that no file records. Reading feedback first keeps you from rewriting over a rejection, and `addresses:` lets the user see which of their points you acted on without reading the diff.
+
 ### What not to touch
 
-- Never edit or delete `.ignatius/baseline.json`.
+- Never edit or delete `.ignatius/baseline.json` or `.ignatius/seen.json`; ignatius writes both.
 - Never delete or rewrite a note from an earlier session. `ignatius approve` deletes notes; that is the user's act.
+- Never create, edit, or delete a file in `.ignatius/feedback/`.
 - Never write anything else into `.ignatius/`.
 
 ### Where it goes
@@ -44,15 +70,47 @@ Never run `ignatius approve` after editing: that accepts your edits, which is th
 ---
 title: <one line, what changed>
 entities:
-  <EntityId>: [<column>, <column>]
+  <EntityId>:
+    why: <why this entity changed>
+    columns:
+      <column>: <why this column changed>
+  <OtherEntity>: <why it changed>
 flows:
-  <diagram-id>: [<node-id>, <node-id>]
+  <diagram-id>:
+    why: <why this diagram changed>
+    nodes:
+      <node-id>: <why this node changed>
+addresses: ["<feedback-id>"]
 ---
 
-<Why the change was made, written for the reviewer.>
+<Context for the whole session, written for the reviewer.>
 ```
 
-`title` is required. `entities` and `flows` are both optional; omit the one the session did not touch. An entity or diagram whose list would be empty takes `[]`. Frontmatter that fails to parse turns the note into a note error: the panel shows the error and the note covers nothing.
+`title` is required. `entities`, `flows`, and `addresses` are optional; omit what the session did not touch. Frontmatter that fails to parse turns the note into a note error: the panel shows the error and the note covers nothing.
+
+Each entity and each diagram takes one of three value forms. The coverage rules are the same for all three: a name in any form covers exactly what it covers in the list form.
+
+| Form | Writes | Reason it gives |
+|------|--------|-----------------|
+| Mapping | `why:` and `columns:` (entities) or `nodes:` (diagrams) | `why` explains the entity or diagram; each column or node under it can carry its own reason |
+| String | `InvoiceLine: <reason>` | an entity-level reason, no columns |
+| List | `Order: [status]` | none; names only |
+
+`columns` and `nodes` take either a list of names (no reasons) or a mapping of name to reason. Both keys inside the mapping form are optional, and no other key is allowed. A reason must be a string; `addresses` must be a list of strings. Anything else is a note error.
+
+**Always give a targeted reason.** For each changed column and node, write the reason under its own name. The reviewer sees that sentence under that row in the popover and the Changes panel. The body is session-wide context and shows only when no targeted reason covers the item, so a reviewer who must scroll a paragraph to find why one column changed has not been told.
+
+Where each reason shows:
+
+| Item | Reason used |
+|------|-------------|
+| Column | the column's reason; else the entity's `why` |
+| Entity, body-only change | the entity's `why` or string reason |
+| Relationship | the source entity's reason; else the target entity's |
+| Flow node | the node's reason; else the diagram's `why` |
+| Diagram added or removed | the diagram's `why` |
+
+An empty reason string counts as none. A name with no reason still covers its change.
 
 Use the names the files already use:
 
@@ -91,13 +149,19 @@ When a subtype cluster gains or loses a member, name that member even if the not
 
 **Why:** an entity listed in any basetype's `subtypes:` is classified as a Subtype, so adding or removing it re-derives its `classification`. That is a change to the member entity, and only the member's name covers it.
 
-### What the user sees when it is wrong
+### What the user sees
 
-| Flag in the Changes panel | Cause | Fix |
-|---------------------------|-------|-----|
-| Unexplained | a change no note covers | add the entity, column, diagram, or node to the note |
+| In the viewer | Meaning | You |
+|---------------|---------|-----|
+| Targeted reason under a row | the reason from the note's mapping or string form | write one per changed column and node |
+| "No note covers this" / Unexplained | a change no note covers | add the entity, column, diagram, or node to the note |
 | Named but unchanged | a name in the note with no matching change | remove it, or make the change it promised |
-| Note errors | frontmatter that does not parse, a missing `title`, or an `entities`/`flows` value that is not a list of names | fix the frontmatter |
+| Note errors | frontmatter that does not parse, a missing `title`, a non-string reason, an unknown key in the mapping form, or `addresses` that is not a list of strings | fix the frontmatter |
+| Rejected flag on an entity or node | the user rejected it and left an optional reason | read it with `ignatius feedback`; rework or revert |
+| Feedback section | open comments and rejections, each with "addressed in <note title>" once a note lists its id | list ids under `addresses:` |
+| Approve on one entity or node | the user accepted that target alone | nothing; a note is deleted once every name in it is approved or unchanged, so the body must make sense if the note outlives only part of its targets |
+
+A name the user approved piecemeal is not reported as named but unchanged while a note that names it is still open. Once no open note names it, a later note that names it without changing it is reported.
 
 Before finishing, check the note against the coverage table above: every change the session made is named, and every name matches a change. When `ignatius serve` is running, `curl -s localhost:<port>/api/model | jq .diff` returns the review: `items[].status` is `unexplained` for an uncovered change, `claims` lists names with no matching change, and `noteErrors` lists notes that failed to parse.
 
@@ -107,22 +171,28 @@ Write for the reviewer deciding whether to approve: the business reason, where t
 
 ### Example
 
-The session added `line_total` to `Invoice`, created `InvoiceLine`, and changed the `Issue-Invoice` process to publish to a new `queue:invoice-events` store.
+The session added `line_total` to `Invoice`, created `InvoiceLine`, and changed the `Issue-Invoice` process to publish to a new `queue:invoice-events` store. It also acted on a rejection (`c3f9a0c1`) the user left on `Invoice`.
 
 ```markdown
 ---
 title: Split invoice lines out of Invoice
 entities:
-  Invoice: [line_total]
-  InvoiceLine: []
+  Invoice:
+    why: Invoice keeps only the statement total now that lines have their own table.
+    columns:
+      line_total: Sum of InvoiceLine.amount; the statement prints this figure.
+  InvoiceLine: One row per charged item, so a partial credit can target a line.
 flows:
-  order-to-cash: [Issue-Invoice, invoice-events]
+  order-to-cash:
+    nodes:
+      Issue-Invoice: Publishes each line to invoice-events instead of the ledger polling.
+      invoice-events: New queue the ledger reads to post lines.
+addresses: ["c3f9a0c1"]
 ---
 
-Billing needs one row per charged item so partial credits can target a line
-(the finance lead, in this session). `InvoiceLine` inherits the invoice key;
-`Invoice.line_total` keeps the summed amount the statement prints. Issue-Invoice
-now publishes to `invoice-events` so the ledger can post lines without polling.
+Billing needs one row per charged item (the finance lead, in this session).
+`InvoiceLine` inherits the invoice key. The earlier rejection asked to keep
+the total on the statement, so `line_total` stays on `Invoice`.
 ```
 
 ### The model `.gitignore`

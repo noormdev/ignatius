@@ -286,7 +286,6 @@ function storeFields(s: FlowStoreRef): Fields {
   return { kind: s.kind, displayName: s.displayName, description: s.description, body: s.bodyHtml };
 }
 
-/** Skips the derived context and L1 diagrams: no note can name them, and their nodes repeat the leaves'. */
 /** A diagram path as authors write it, without the derived context and system levels. */
 export function displayDiagramPath(path: string): string {
   return path.split('/').filter(segment => !SYNTHETIC_DIAGRAM_IDS.has(segment)).join('/');
@@ -301,6 +300,7 @@ export function resolveDiagramPath(typed: string, keys: Iterable<string>): strin
   return matches.length === 1 && only !== undefined ? only : typed;
 }
 
+/** Skips the derived context and L1 diagrams: no note can name them, and their nodes repeat the leaves'. */
 export function flattenDiagrams(
   diagrams: FlowDiagram[],
   parentPath = '',
@@ -523,7 +523,7 @@ export function itemKey(item: ChangeItem): string {
   });
 }
 
-const lastSegment = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+export const lastSegment = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 function unchangedClaims(note: ChangeNote, items: ChangeItem[], approved: ApprovedTargets): ChangeClaim[] {
   const claims: ChangeClaim[] = [];

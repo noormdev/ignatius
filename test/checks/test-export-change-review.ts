@@ -85,6 +85,19 @@ try {
   assert(await feedbackPopover.locator('[data-action]').count() === 0 && await feedbackPopover.locator('textarea').count() === 0, 'FAIL: the export comment popover has no buttons or textarea');
   assert(await page.locator('.changes-panel [data-action]').count() === 0, 'FAIL: the export Changes panel has no write buttons');
 
+  // A clean diff with one unreadable feedback file still shows the panel, counts the file as one to review.
+  await approve(dir);
+  rmSync(join(dir, '.ignatius/feedback'), { recursive: true });
+  mkdirSync(join(dir, '.ignatius/feedback'), { recursive: true });
+  writeFileSync(join(dir, '.ignatius/feedback/cccc3333.md'), '---\nkind: [unclosed\n---\n');
+  const broken = await exportHtml('broken-feedback.html');
+  await page.goto(`file://${broken.path}#view=graph`);
+  await page.reload();
+  await page.waitForSelector('.changes-panel', { timeout: 15_000 });
+  const panelText = await page.locator('.changes-panel').first().innerText();
+  assert(panelText.includes('File errors (1)'), 'FAIL: a lone unreadable feedback file shows under File errors (1)', panelText);
+  assert(panelText.includes('1 to review'), 'FAIL: the header counts an unreadable feedback file as one to review', panelText);
+
   console.log(process.exitCode ? '\nexport-change-review: failures above.' : '\nAll export-change-review checks passed.');
 } finally {
   await browser.close();

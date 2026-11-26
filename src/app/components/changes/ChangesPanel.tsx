@@ -131,7 +131,7 @@ export function ChangesPanel({
   }, [review]);
 
   const { items, claims, notes, noteErrors, feedback, feedbackErrors } = review;
-  if (items.length + claims.length + notes.length + noteErrors.length + feedback.length === 0) return null;
+  if (items.length + claims.length + notes.length + noteErrors.length + feedback.length + feedbackErrors.length === 0) return null;
 
   function chooseOrder(next: SortOrder) {
     setOrder(next);
@@ -205,7 +205,7 @@ export function ChangesPanel({
     return <ul className="changes-panel-items">{[...list].sort(byStamp(order, item => item.seenAt)).map(itemRow)}</ul>;
   }
 
-  const toReview = items.length + claims.length + noteErrors.length;
+  const toReview = items.length + claims.length + noteErrors.length + feedbackErrors.length;
 
   if (collapsed) {
     return (

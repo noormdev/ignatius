@@ -1,9 +1,5 @@
 /**
- * test-cluster-box-inert.ts — the subtype compound box (`_cluster_*`) exists
- * only to keep a subtype family together in layout. It must never draw, take
- * hover, or start a drag: a spread-out family's box spans much of the canvas,
- * and hovering it used to fade every entity outside it.
- *
+ * The subtype compound box (`_cluster_*`) only keeps a family together in layout; it must never draw, take hover, or start a drag.
  * Skips (exit 0) when dist/static/index.js is absent — CI builds first.
  */
 

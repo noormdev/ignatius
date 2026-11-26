@@ -140,11 +140,10 @@ export async function writeFeedback(modelDir: string, input: FeedbackInput): Pro
 export async function removeFeedback(modelDir: string, id: string): Promise<boolean> {
   if (!isFeedbackId(id)) throw new FeedbackInputError('Feedback ids are 8 lowercase hex characters');
   try {
-    await readFile(join(feedbackDir(modelDir), id + '.md'));
+    await rm(join(feedbackDir(modelDir), id + '.md'));
   } catch (err) {
     if (isMissing(err)) return false;
     throw err;
   }
-  await rm(join(feedbackDir(modelDir), id + '.md'));
   return true;
 }

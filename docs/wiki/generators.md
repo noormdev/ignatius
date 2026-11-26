@@ -46,11 +46,11 @@ flowchart TD
     D --> E
 ```
 
-The check is a substring test on the serialized JSON, which holds every rendered body (entity, group, flow node, cluster, change note), so a diagram in any of them triggers the inline.
+The check is a substring test on the serialized JSON, which holds every rendered body (entity, group, flow node, cluster, change note, feedback), so a diagram in any of them triggers the inline.
 
 ### exportModel
 
-`exportModel` is the parse, validate, scope, render sequence behind both entry points. The review read is best-effort: a failure logs to stderr and exports without a change review.
+`exportModel` is the parse, validate, scope, render sequence behind both entry points. The review read is best-effort: a failure logs to stderr and exports without a change review. `readReview` writes nothing under `.ignatius/` (`seen.json` included), and the review it returns carries the open feedback, so the page lists it read-only.
 
 ```mermaid
 flowchart TD
@@ -71,7 +71,7 @@ flowchart TD
 
 | Path | Role |
 |---|---|
-| [`src/generators/app.ts`](../../src/generators/app.ts) | `generateApp(model, flowModel, sourceOrDir, opts)` and the `ViewState` type (`{ storage, hash }`). Resolves `sourceOrDir` (default `'dist/static'`) to a `BundleContent` via `loadBundleFromDir` when given a string, or uses it directly when already a `BundleContent`. Builds the injection script (`window.__MODEL__`, conditionally `__FLOW_MODEL__`/`__FLOW_LAYOUT_KEYS__`/`__FLOW_CLUSTERS__`, then `__CHANGE_REVIEW__` when `opts.review` is non-null (the export's change review against an existing baseline), then always `__LAYOUT_KEY__` via `layoutFingerprint(model)` and `__THEME_MODE__` from `opts.themeMode`, default `'dark'`), followed by the conditional Mermaid script and `__VIEW_STATE__` (see Conditional script tail). Escapes every `<` in JSON payloads as `\u003c` via a local `escapeScriptClose` (so `</script` and `<!--<script` in note titles or descriptions stay inert), escapes `</script` in the inlined JS (bundle and Mermaid) via `escapeInlineScript`, and HTML-escapes `&`, `<`, `>` in the `<title>` rewrite via a local `escapeHtmlText`. |
+| [`src/generators/app.ts`](../../src/generators/app.ts) | `generateApp(model, flowModel, sourceOrDir, opts)` and the `ViewState` type (`{ storage, hash }`). Resolves `sourceOrDir` (default `'dist/static'`) to a `BundleContent` via `loadBundleFromDir` when given a string, or uses it directly when already a `BundleContent`. Builds the injection script (`window.__MODEL__`, conditionally `__FLOW_MODEL__`/`__FLOW_LAYOUT_KEYS__`/`__FLOW_CLUSTERS__`, then `__CHANGE_REVIEW__` when `opts.review` is non-null (the export's change review against an existing baseline, with its open feedback), then always `__LAYOUT_KEY__` via `layoutFingerprint(model)` and `__THEME_MODE__` from `opts.themeMode`, default `'dark'`), followed by the conditional Mermaid script and `__VIEW_STATE__` (see Conditional script tail). Escapes every `<` in JSON payloads as `\u003c` via a local `escapeScriptClose` (so `</script` and `<!--<script` in note titles or descriptions stay inert), escapes `</script` in the inlined JS (bundle and Mermaid) via `escapeInlineScript`, and HTML-escapes `&`, `<`, `>` in the `<title>` rewrite via a local `escapeHtmlText`. |
 | [`src/generators/export-model.ts`](../../src/generators/export-model.ts) | `exportModel(dir, bundle, opts)` and `scopeViewState`. Parses and validates the model root (and `flows/` when present), reads the change review, scopes `opts.viewState`, and calls `generateApp`. |
 | [`src/generators/embedded-bundle.ts`](../../src/generators/embedded-bundle.ts) | Defines `BundleContent = { htmlTemplate, cssContent, jsContent, mermaidJs }`. `loadBundleFromDir(bundleDir)` reads `index.html`, extracts the hashed JS/CSS filenames via regex against `src=`/`href=`, falls back to a `Glob('index-*.{js,css}')` scan, throws a descriptive error (naming the exact `bun build` command and listing the directory's actual contents) if either file still can't be found, and reads `mermaid.js` from the same directory. `loadEmbeddedBundle()` is the compiled-binary path: it imports `dist/static/index.html`, `index.js`, `index.css`, and `mermaid.js` at module load time with `with { type: 'file' }` so `bun build --compile` embeds them under `$bunfs/`, checks each exists via `Bun.file().exists()`, and throws pointing at `bun run build:bundle` (or `build:cli`) if any are missing. The module also re-exports `mermaidJsPath`. |
 

@@ -391,7 +391,7 @@ const approveCmd = defineCommand({
       if (entities.length === 0 && nodes.length === 0) {
         const { items, notes, skipped } = await approveAll(dir);
         console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
-        if (skipped.length > 0) console.log(`Skipped rejected: ${skipped.join(', ')}`);
+        if (skipped.length > 0) console.log(`Skipped: ${skipped.join(', ')}`);
         return;
       }
       const { items, notes } = await approveTargets(dir, { entities, nodes, diagrams: [] });
