@@ -1,10 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ChangeClaim, ChangeItem, ChangeReview, ReviewedItem } from '../../../model/change-review';
+import { useEffect, useState } from 'react';
+import type { ChangeClaim, ChangeItem, ChangeReview, FeedbackTarget, ReviewedItem } from '../../../model/change-review';
+import { approve, writeThenRefresh } from '../../logic/review-api';
+import { popoverScope } from '../../logic/review-targets';
+import { absoluteTime, relativeTime } from '../../logic/relative-time';
+import { FeedbackEntry } from './FeedbackControls';
+import { useReviewActions } from './review-actions';
 import type { FlowDiagram } from '../../../flows/flow-parse';
 import { SYNTHETIC_DIAGRAM_IDS } from '../../../flows/flow-derive-levels';
 
-// The SSE refresh normally clears "Approving…"; this covers a missed event.
-const APPROVE_REFRESH_MS = 5_000;
+const SORT_KEY = 'ignatius.changes.sort';
+
+type SortOrder = 'newest' | 'oldest';
+
+function readSortOrder(): SortOrder {
+  try {
+    return localStorage.getItem(SORT_KEY) === 'oldest' ? 'oldest' : 'newest';
+  } catch {
+    return 'newest';
+  }
+}
+
+function byStamp<T>(order: SortOrder, stampOf: (value: T) => string): (a: T, b: T) => number {
+  const direction = order === 'newest' ? -1 : 1;
+  return (a, b) => direction * (Date.parse(stampOf(a)) - Date.parse(stampOf(b)));
+}
+
+function targetLabel(target: FeedbackTarget, diagrams: FlowDiagram[] | null): string {
+  if ('entity' in target) return target.column === undefined ? target.entity : `${target.entity}.${target.column}`;
+  const names = flowNames({ diagramPath: target.diagram, node: target.node }, diagrams);
+  return names.node === undefined ? names.diagram : `${names.diagram} / ${names.node}`;
+}
 
 function fieldList(fields: string[] | undefined): string {
   return fields && fields.length > 0 ? ` (${fields.join(', ')})` : '';
@@ -12,8 +37,12 @@ function fieldList(fields: string[] | undefined): string {
 
 type FlowItem = Extract<ChangeItem, { scope: 'flow' }>;
 
-/** Diagram titles and the node's display label, falling back to ids for what the current flows no longer hold. */
-function flowNames(item: FlowItem, diagrams: FlowDiagram[] | null): { diagram: string; node?: string } {
+/** Diagram titles and the node's display label, falling back to ids for what the current flows no longer hold.
+ *  Without a `nodeKind` (feedback names none) the node is looked up among processes, externals, then stores. */
+function flowNames(
+  item: { diagramPath: string; node?: string; nodeKind?: FlowItem['nodeKind']; storeKind?: FlowItem['storeKind'] },
+  diagrams: FlowDiagram[] | null,
+): { diagram: string; node?: string } {
   const titles: string[] = [];
   let level = diagrams ?? [];
   let found: FlowDiagram | undefined;
@@ -25,9 +54,13 @@ function flowNames(item: FlowItem, diagrams: FlowDiagram[] | null): { diagram: s
   const diagram = titles.join(' / ');
   const node = item.node;
   if (node === undefined) return { diagram };
-  const label = item.nodeKind === 'process' ? found?.processes.find(p => p.id === node)?.label
-    : item.nodeKind === 'external' ? found?.externals.find(e => e.id === node)?.label
-    : found?.storeRefs.find(s => s.name === node && s.kind === item.storeKind)?.displayName;
+  const process = () => found?.processes.find(p => p.id === node)?.label;
+  const external = () => found?.externals.find(e => e.id === node)?.label;
+  const store = () => found?.storeRefs.find(s => s.name === node && (item.storeKind === undefined || s.kind === item.storeKind))?.displayName;
+  const label = item.nodeKind === 'process' ? process()
+    : item.nodeKind === 'external' ? external()
+    : item.nodeKind === 'store' ? store()
+    : process() ?? external() ?? store();
   return { diagram, node: label ?? node };
 }
 
@@ -89,38 +122,32 @@ export function ChangesPanel({
 }) {
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
-  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [order, setOrder] = useState<SortOrder>(readSortOrder);
+  const { live } = useReviewActions();
 
   useEffect(() => {
-    clearTimeout(refreshTimer.current);
     setApproving(false);
     setApproveError(null);
   }, [review]);
 
-  useEffect(() => () => clearTimeout(refreshTimer.current), []);
+  const { items, claims, notes, noteErrors, feedback, feedbackErrors } = review;
+  if (items.length + claims.length + notes.length + noteErrors.length + feedback.length === 0) return null;
 
-  const { items, claims, notes, noteErrors } = review;
-  if (items.length + claims.length + notes.length + noteErrors.length === 0) return null;
+  function chooseOrder(next: SortOrder) {
+    setOrder(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      // A blocked localStorage only loses the preference.
+    }
+  }
 
-  async function approve() {
+  async function approveAndRefresh(request?: Parameters<typeof approve>[0]) {
     setApproving(true);
     setApproveError(null);
-    try {
-      const res = await fetch('/api/approve', { method: 'POST' });
-      if (!res.ok) {
-        setApproving(false);
-        setApproveError(`Approve failed: ${res.status} ${res.statusText}`);
-        return;
-      }
-      refreshTimer.current = setTimeout(() => {
-        onRefresh()
-          .catch(err => setApproveError(`Refresh failed: ${err instanceof Error ? err.message : String(err)}`))
-          .finally(() => setApproving(false));
-      }, APPROVE_REFRESH_MS);
-    } catch (err) {
-      setApproving(false);
-      setApproveError(`Approve failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const result = await writeThenRefresh(approve(request), onRefresh);
+    setApproving(false);
+    if (!result.ok) setApproveError(result.error);
   }
 
   function openItem(item: ReviewedItem) {
@@ -143,17 +170,39 @@ export function ChangesPanel({
         </>
       )
       : itemLabel(item, flowDiagrams);
+    const reason = item.reasons.map(r => r.text).join(' · ');
+    const request = item.scope === 'relationship' ? undefined : popoverScope([item])?.approve ?? undefined;
+    const entityName = item.scope === 'relationship' || item.scope === 'flow' ? undefined : item.entity;
+    const approveLabel = entityName === undefined ? 'Approve' : `Approve ${entityName}`;
+    const approveTitle = entityName === undefined ? undefined : `Approves every change on ${entityName}`;
+    const body = (
+      <>
+        <span className="changes-panel-item-label">
+          {content}
+          {item.rejected && <span className="changes-panel-chip changes-panel-chip--rejected">rejected</span>}
+        </span>
+        <span className="changes-panel-item-meta">
+          {reason && <span className="changes-panel-reason" title={reason}>{reason}</span>}
+          <time dateTime={item.seenAt} title={absoluteTime(item.seenAt)}>{relativeTime(item.seenAt)}</time>
+        </span>
+      </>
+    );
     return (
-      <li key={key}>
+      <li key={key} className="changes-panel-row" data-ignatius="changes-item">
         {openable
-          ? <button className={className} onClick={() => openItem(item)}>{content}</button>
-          : <span className={className}>{content}</span>}
+          ? <button className={className} onClick={() => openItem(item)}>{body}</button>
+          : <span className={className}>{body}</span>}
+        {live && request && !item.rejected && (
+          <button type="button" className="review-btn review-btn--small" data-action="approve-item" title={approveTitle} disabled={approving} onClick={() => approveAndRefresh(request)}>
+            {approveLabel}
+          </button>
+        )}
       </li>
     );
   }
 
   function itemList(list: ReviewedItem[]) {
-    return <ul className="changes-panel-items">{list.map(itemRow)}</ul>;
+    return <ul className="changes-panel-items">{[...list].sort(byStamp(order, item => item.seenAt)).map(itemRow)}</ul>;
   }
 
   const toReview = items.length + claims.length + noteErrors.length;
@@ -169,6 +218,9 @@ export function ChangesPanel({
   }
 
   const unexplained = items.filter(item => item.status === 'unexplained');
+  const sortedNotes = [...notes].sort(byStamp(order, note => note.writtenAt));
+  const sortedFeedback = [...feedback].sort(byStamp(order, f => f.created));
+  const anyRejected = items.some(item => item.rejected);
 
   return (
     <aside className="side-panel changes-panel">
@@ -183,17 +235,21 @@ export function ChangesPanel({
           <input type="checkbox" checked={overlay} onChange={e => onOverlayChange(e.target.checked)} />
           Highlight changes
         </label>
-        {window.__IGNATIUS_MODE__ !== 'static' && (
-          <button className="changes-panel-approve" onClick={approve} disabled={approving}>
-            {approving ? 'Approving…' : 'Approve'}
+        {live && (
+          <button className="changes-panel-approve" onClick={() => approveAndRefresh()} disabled={approving}>
+            {approving ? 'Approving…' : anyRejected ? 'Approve all except rejected' : 'Approve'}
           </button>
         )}
+      </div>
+      <div className="changes-panel-sort" role="group" aria-label="Sort order">
+        <button type="button" aria-pressed={order === 'newest'} data-sort="newest" onClick={() => chooseOrder('newest')}>Newest</button>
+        <button type="button" aria-pressed={order === 'oldest'} data-sort="oldest" onClick={() => chooseOrder('oldest')}>Oldest</button>
       </div>
       {approveError && <p className="changes-panel-error" role="alert">{approveError}</p>}
       <div className="changes-panel-body">
         {notes.length > 0 && (
           <section className="changes-panel-section changes-panel-section--notes">
-            {notes.map(note => (
+            {sortedNotes.map(note => (
               <article key={note.file} className="changes-panel-note">
                 <h4>{note.title}</h4>
                 <div className="doc-body md" dangerouslySetInnerHTML={{ __html: note.bodyHtml }} />
@@ -208,6 +264,28 @@ export function ChangesPanel({
             {itemList(unexplained)}
           </section>
         )}
+        {feedback.length > 0 && (
+          <section className="changes-panel-section changes-panel-section--feedback" data-ignatius="feedback-section">
+            <h4>Feedback ({feedback.length})</h4>
+            <ul className="feedback-list">
+              {sortedFeedback.map(f => (
+                <FeedbackEntry
+                  key={f.id}
+                  feedback={f}
+                  target={
+                    <button
+                      type="button"
+                      className="feedback-target"
+                      onClick={() => ('entity' in f.target ? onNavigateEntity(f.target.entity) : onOpenDiagram(f.target.diagram))}
+                    >
+                      {targetLabel(f.target, flowDiagrams)}
+                    </button>
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+        )}
         {claims.length > 0 && (
           <section className="changes-panel-section changes-panel-section--claims">
             <h4>Named but unchanged ({claims.length})</h4>
@@ -219,11 +297,11 @@ export function ChangesPanel({
             </ul>
           </section>
         )}
-        {noteErrors.length > 0 && (
+        {noteErrors.length + feedbackErrors.length > 0 && (
           <section className="changes-panel-section changes-panel-section--errors">
-            <h4>Note errors ({noteErrors.length})</h4>
+            <h4>File errors ({noteErrors.length + feedbackErrors.length})</h4>
             <ul className="changes-panel-items">
-              {noteErrors.map(err => <li key={err.file} className="changes-panel-text">{err.file}: {err.error}</li>)}
+              {[...noteErrors, ...feedbackErrors].map(err => <li key={err.file} className="changes-panel-text">{err.file}: {err.error}</li>)}
             </ul>
           </section>
         )}

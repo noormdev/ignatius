@@ -11,6 +11,7 @@ import { ChildrenTable } from './ChildrenTable';
 import { ExamplesAccordion } from './ExamplesAccordion';
 import { ProcessesSection } from '../process/ProcessesSection';
 import { ChangeBadge } from '../changes/ChangeBadge';
+import { CommentButton } from '../changes/FeedbackControls';
 import type { EntityChanges } from '../../logic/change-marks';
 
 export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors, onClose, onNavigate, processUsages, onNavigateToProcess, allFlowNodeIds, changes }: {
@@ -73,6 +74,7 @@ export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors
         PK: {selected.pk.join(', ')}
       </span>
       <ChangeBadge mark={changes?.mark} changes={changes} />
+      <CommentButton target={{ entity: selected.id }} />
     </div>
   );
 

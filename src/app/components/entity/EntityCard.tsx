@@ -8,6 +8,7 @@ import { ChildrenTable } from './ChildrenTable';
 import { ExamplesAccordion } from './ExamplesAccordion';
 import { ProcessesTable } from '../process/ProcessesTable';
 import { ChangeBadge } from '../changes/ChangeBadge';
+import { CommentButton } from '../changes/FeedbackControls';
 import type { EntityChanges } from '../../logic/change-marks';
 
 export function EntityCard({
@@ -52,6 +53,7 @@ export function EntityCard({
       <div className="dict-entity-header">
         <h2>{node.id}</h2>
         <ChangeBadge mark={changes?.mark} changes={changes} />
+        <CommentButton target={{ entity: node.id }} />
         <ClassificationBadge cls={node.classification} />
         {isBasetypeOf && (
           <span

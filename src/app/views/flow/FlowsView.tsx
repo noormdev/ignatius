@@ -29,7 +29,8 @@ import { parseHash } from '../../hash-router';
 import { currentHash, navigationBase, writeHash } from '../../logic/history';
 import type { FlowViewMode, FlowCollapseLevel } from '../../hash-router';
 import type { Model } from '../../../model/parse';
-import type { ChangeReview } from '../../../model/change-review';
+import type { ChangeReview, FeedbackTarget } from '../../../model/change-review';
+import { SYNTHETIC_DIAGRAM_IDS } from '../../../flows/flow-derive-levels';
 import { flowNodeMarks } from '../../logic/change-marks';
 import type {
   FlowDiagram,
@@ -130,7 +131,9 @@ export interface FlowChromeCallbacks {
  * An absent-entity `db:` token (`null` result) shows an empty-state doc rather
  * than a dead badge, matching the `flow.unknown_store` finding surface.
  */
-export function FlowSurface({ svgProps, resolveDoc, onOpenEntity, onOpenDiagram, themeMode, allFlowNodeIds, onRegisterOpen, onDialogChange, nodeUsageIndex, entityModel }: {
+export function FlowSurface({ diagramPath, svgProps, resolveDoc, onOpenEntity, onOpenDiagram, themeMode, allFlowNodeIds, onRegisterOpen, onDialogChange, nodeUsageIndex, entityModel }: {
+  /** The shown diagram's id and every ancestor's, joined by `/`: the `diagramPath` change items and feedback carry. */
+  diagramPath: string;
   svgProps: Omit<FlowDiagramSvgProps, 'onOpenDoc' | 'onOpenContract' | 'onOpenStack' | 'themeMode'>;
   resolveDoc: (token: string) => FlowDocResult | null;
   onOpenEntity?: (id: string) => void;
@@ -204,6 +207,15 @@ export function FlowSurface({ svgProps, resolveDoc, onOpenEntity, onOpenDiagram,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A comment names a node of the diagram on screen; a node opened through a link from elsewhere has no target here.
+  function nodeFeedbackTarget(node: FlowProcess | FlowExternal | FlowStoreRef): FeedbackTarget | undefined {
+    const { diagram } = svgProps;
+    if (SYNTHETIC_DIAGRAM_IDS.has(diagram.id)) return undefined;
+    if ('inputs' in node) return diagram.processes.some(p => p.id === node.id) ? { diagram: diagramPath, node: node.id } : undefined;
+    if ('displayName' in node) return diagram.storeRefs.some(s => s.name === node.name && s.kind === node.kind) ? { diagram: diagramPath, node: node.name } : undefined;
+    return diagram.externals.some(e => e.id === node.id) ? { diagram: diagramPath, node: node.id } : undefined;
+  }
+
   const close = () => {
     setOpenResult(null);
     onDialogChange?.(null, 'closed');
@@ -237,6 +249,7 @@ export function FlowSurface({ svgProps, resolveDoc, onOpenEntity, onOpenDiagram,
           canOpenToken={(tok) => resolveDoc(tok) !== null}
           nodeUsageIndex={nodeUsageIndex}
           diagramRef={openResult.diagramRef}
+          feedbackTarget={nodeFeedbackTarget(openResult.node)}
           onOpenDiagram={onOpenDiagram && ((ref) => {
             setOpenResult(null);
             onDialogChange?.(null, 'left');
@@ -540,6 +553,7 @@ export function initFlowGraphCore(
       const kindPalette = resolveFlowKindPalette(themeMode, themeConfig?.flowKinds);
       root.render(
         createElement(FlowSurface, {
+          diagramPath,
           resolveDoc,
           onOpenEntity,
           onOpenDiagram: selectDiagramById,

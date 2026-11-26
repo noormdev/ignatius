@@ -51,6 +51,15 @@ export function flowNodeChanges(review: ChangeReview): Map<string, ExplainedChan
   return result;
 }
 
+/** The slice of an entity's changes that concern one column, or undefined when none do. */
+export function columnChanges(changes: EntityChanges | undefined, column: string): ExplainedChanges | undefined {
+  const mark = changes?.columns.get(column);
+  if (!changes || !mark) return undefined;
+  const items = changes.items.filter(item => item.scope === 'column' && item.column === column);
+  const files = new Set(items.flatMap(item => item.notes));
+  return { mark, items, notes: changes.notes.filter(note => files.has(note.file)) };
+}
+
 /** An added or removed mark outranks `changed`; unexplained is sticky. */
 export function addMark(marks: Map<string, ChangeMark>, id: string, change: ChangeKind, unexplained: boolean): ChangeMark {
   const prev = marks.get(id);

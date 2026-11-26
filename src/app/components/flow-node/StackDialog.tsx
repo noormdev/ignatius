@@ -3,6 +3,7 @@ import { storeCapLabel, type StackNodeData, type StackRow, type StackMember } fr
 import type { FlowCluster } from '../../../flows/flow-clusters';
 import type { GroupConfig } from '../../../model/parse';
 import { Modal } from '../ui/Modal';
+import { CommentButton } from '../changes/FeedbackControls';
 
 /** Strips a grouped-node id's `<prefix>` and `--read`/`--write` direction
  *  suffix, leaving the bare slug/basetype/group name the id encodes. */
@@ -41,6 +42,7 @@ function StackDialogRow({ row, depth, memberIndex, onOpenEntity }: {
           >
             {storeCapLabel(row.storeKind, row.storeNum)} {row.displayName}
           </a>
+          {row.storeKind === 'db' && row.storeId.startsWith('db:') && <CommentButton target={{ entity: row.storeId.slice(3) }} />}
         </td>
       </tr>
     );
