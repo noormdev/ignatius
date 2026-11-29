@@ -5161,9 +5161,32 @@ tr:hover .col-comment,
   gap: 6px;
 }
 
-.changes-panel-row > .changes-panel-item {
+.changes-panel-row-main {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
   flex: 1;
   min-width: 0;
+}
+
+.changes-panel-row-main > .changes-panel-item {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.review-schema-copies {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  vertical-align: middle;
+}
+
+.review-schema-copies .schema-copy {
+  margin: 0;
+}
+
+.changes-panel-row-main > .review-schema-copies {
+  margin: 2px 0 2px 8px;
 }
 
 .changes-panel-row > .review-btn {

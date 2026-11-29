@@ -5,6 +5,7 @@ import { popoverScope } from '../../logic/review-targets';
 import { absoluteTime, relativeTime } from '../../logic/relative-time';
 import { ChangeIcon } from './ChangeIcon';
 import { FeedbackEntry } from './FeedbackControls';
+import { ReviewSchemaCopies } from './ReviewSchemaCopies';
 import { useReviewActions } from './review-actions';
 import type { FlowDiagram } from '../../../flows/flow-parse';
 import { SYNTHETIC_DIAGRAM_IDS } from '../../../flows/flow-derive-levels';
@@ -225,9 +226,12 @@ export function ChangesPanel({
     );
     return (
       <li key={key} className="changes-panel-row" data-ignatius="changes-item">
-        {openable
-          ? <button className={className} onClick={() => openItem(item)}>{body}</button>
-          : <span className={className}>{body}</span>}
+        <div className="changes-panel-row-main">
+          {openable
+            ? <button className={className} onClick={() => openItem(item)}>{body}</button>
+            : <span className={className}>{body}</span>}
+          <ReviewSchemaCopies item={item} />
+        </div>
         {live && request && !item.rejected && (
           <button type="button" className="review-btn review-btn--small" data-action="approve-item" title={approveTitle} disabled={approving} onClick={() => approveAndRefresh(request)}>
             {approveLabel}
@@ -310,13 +314,16 @@ export function ChangesPanel({
                   key={f.id}
                   feedback={f}
                   target={
-                    <button
-                      type="button"
-                      className="feedback-target"
-                      onClick={() => ('entity' in f.target ? onNavigateEntity(f.target.entity) : onOpenDiagram(f.target.diagram))}
-                    >
-                      {targetLabel(f.target, flowDiagrams)}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="feedback-target"
+                        onClick={() => ('entity' in f.target ? onNavigateEntity(f.target.entity) : onOpenDiagram(f.target.diagram))}
+                      >
+                        {targetLabel(f.target, flowDiagrams)}
+                      </button>
+                      <ReviewSchemaCopies item={f.target} />
+                    </>
                   }
                 />
               ))}
@@ -329,7 +336,7 @@ export function ChangesPanel({
             <ul className="changes-panel-items">
               {claims.map(claim => {
                 const label = claimLabel(claim);
-                return <li key={label} className="changes-panel-text">{label}</li>;
+                return <li key={label} className="changes-panel-text">{label} <ReviewSchemaCopies item={claim} /></li>;
               })}
             </ul>
           </section>

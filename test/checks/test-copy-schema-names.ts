@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright';
@@ -140,6 +140,35 @@ try {
     if (shots) await page.screenshot({ path: join(shots, 'flow-contract-copy.png') });
     await copy(page, flowContract.getByRole('button', { name: 'Copy column name: sales_invoice_id', exact: true }), 'sales_invoice_id');
     await copy(page, page.getByRole('dialog').locator('.schema-name-heading').getByRole('button', { name: 'Copy table name: SalesInvoice', exact: true }), 'SalesInvoice');
+
+    await page.keyboard.press('Escape');
+    const personFile = join(model, 'data/identity/Person.md');
+    const person = readFileSync(personFile, 'utf8');
+    writeFileSync(personFile, person
+      .replace("Person's given name.", 'Given name shown in the directory.')
+      .replace('is realized as, rev: is a', 'identifies, rev: is a'));
+    await page.reload();
+    await page.goto(`${base}/#view=graph`);
+    const changeRow = page.locator('[data-ignatius="changes-item"]', { hasText: 'Person.first_name — column changed' });
+    const relationship = page.locator('[data-ignatius="changes-item"]', { hasText: 'Person → Party (party_id) — relationship changed' });
+    await changeRow.waitFor();
+    await relationship.waitFor();
+    if (shots) await page.locator('aside.changes-panel').screenshot({ path: join(shots, 'changes-panel-copy.png') });
+    const beforeReviewCopy = page.url();
+    await copy(page, changeRow.getByRole('button', { name: 'Copy table name: Person', exact: true }), 'Person');
+    await copy(page, changeRow.getByRole('button', { name: 'Copy column name: first_name', exact: true }), 'first_name');
+    await copy(page, relationship.getByRole('button', { name: 'Copy table name: Party', exact: true }), 'Party');
+    await copy(page, relationship.getByRole('button', { name: 'Copy column name: party_id', exact: true }), 'party_id');
+    assert.equal(page.url(), beforeReviewCopy, 'copying a review identifier does not navigate');
+    assert.equal(await page.getByRole('dialog').count(), 0, 'copying a review identifier does not open a dialog');
+    await changeRow.locator('button.changes-panel-item').click();
+    const changedEntity = page.getByRole('dialog', { name: 'Person', exact: true });
+    await changedEntity.waitFor();
+    const changedColumn = changedEntity.locator('tr', { hasText: 'first_name' }).first();
+    await changedColumn.locator('.change-tag--button').click();
+    const popover = page.getByRole('dialog', { name: 'Why this changed', exact: true });
+    await copy(page, popover.getByRole('button', { name: 'Copy column name: first_name', exact: true }), 'first_name');
+    assert.ok(await popover.isVisible(), 'copying from a change popover keeps it open');
   } finally {
     await browser.close();
   }
@@ -147,4 +176,4 @@ try {
   handle.stop(true);
   rmSync(root, { recursive: true, force: true });
 }
-console.log('PASS: dictionary, graph and flows copy exact schema names without navigating');
+console.log('PASS: dictionary, graph, flows and review copy exact schema names without navigating');
