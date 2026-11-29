@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { semanticColors, resolveFlowKindPalette, type FlowKindKey, type FlowKindEntry } from '../theme/theme-defaults';
 import { parseHash, nextCollapseLevel, splitSection } from './hash-router';
@@ -21,6 +21,7 @@ import { hexToRgba } from './logic/color';
 import { buildAllFlowNodeIds } from './logic/flow-node-ids';
 import { entityMatches, searchFlowDiagrams } from './logic/search';
 import { Modal } from './components/ui/Modal';
+import { CopySchemaName } from './components/ui/CopySchemaName';
 import { MermaidZoom } from './components/ui/MermaidZoom';
 import { HelpModal } from './components/ui/HelpModal';
 import { SettingsModal } from './components/ui/SettingsModal';
@@ -294,9 +295,7 @@ export function App() {
   // reset on unmount since GraphView stays mounted across view switches).
   const [graphSearchTerm, setGraphSearchTerm] = useState('');
   const [graphSearchIncludeBody, setGraphSearchIncludeBody] = useState(false);
-  // Ascending-id cursor for Enter-to-cycle (SC3) — reset whenever the term or
-  // body toggle changes so the next Enter always starts from the first match.
-  const graphSearchCursorRef = useRef(-1);
+  const [graphSearchSelected, setGraphSearchSelected] = useState<string | null>(null);
   // Flow search state (graph-flow-search CP3) — term + includeBody, survives
   // view switches the same way graphSearchTerm does (shell-owned, FlowsView
   // stays mounted-but-inactive across view switches).
@@ -657,38 +656,39 @@ export function App() {
   // UI state: never touches the model, layout fingerprint, layout-store, or
   // URL hash (SC9).
   const graphSearchActive = graphSearchTerm.trim() !== '';
-  const graphSearchMatchIds = useMemo(() => {
-    if (!model || !graphSearchActive) return [];
-    const term = graphSearchTerm.trim();
+  const graphSearchRemoved = shownChanges?.removedNodes;
+  const findGraphSearchMatchIds = useCallback((input: string) => {
+    const term = input.trim();
+    if (!model || !term) return [];
     const ids: string[] = [];
     for (const node of model.nodes) {
       if (entityMatches(node, term, graphSearchIncludeBody)) ids.push(node.id);
     }
+    for (const node of graphSearchRemoved ?? []) {
+      if (entityMatches(node, term, graphSearchIncludeBody)) ids.push(node.id);
+    }
     ids.sort((a, b) => a.localeCompare(b));
     return ids;
-  }, [model, graphSearchActive, graphSearchTerm, graphSearchIncludeBody]);
+  }, [model, graphSearchIncludeBody, graphSearchRemoved]);
+  const graphSearchMatchIds = useMemo(
+    () => findGraphSearchMatchIds(graphSearchTerm),
+    [findGraphSearchMatchIds, graphSearchTerm],
+  );
   const graphSearchMatches = useMemo(
     () => (graphSearchActive ? new Set(graphSearchMatchIds) : null),
     [graphSearchActive, graphSearchMatchIds],
   );
 
-  // Reset the Enter-cycle cursor whenever the term or body toggle changes so
-  // the next Enter press always starts from the first match in id order.
-  useEffect(() => {
-    graphSearchCursorRef.current = -1;
-  }, [graphSearchTerm, graphSearchIncludeBody]);
-
-  // Enter cycles ascending-id matches, wrapping (SC3). Centers + selects via
-  // the existing navigateToEntity handle — no new GraphView method needed.
-  function handleGraphSearchEnter() {
-    const ids = graphSearchMatchIds;
+  function handleGraphSearchEnter(input: string) {
+    const committed = input === graphSearchTerm;
+    const ids = committed ? graphSearchMatchIds : findGraphSearchMatchIds(input);
     if (ids.length === 0) return;
-    const next = (graphSearchCursorRef.current + 1) % ids.length;
-    const nextId = ids[next];
-    if (nextId === undefined) return;
-    graphSearchCursorRef.current = next;
+    const cursor = committed && graphSearchSelected ? ids.indexOf(graphSearchSelected) : -1;
+    const nextId = ids[(cursor + 1) % ids.length]!;
+    setGraphSearchSelected(nextId);
     graphViewRef.current?.navigateToEntity(nextId);
   }
+  const graphSearchTable = graphSearchSelected && graphSearchMatches?.has(graphSearchSelected) ? graphSearchSelected : null;
 
   // Flow search (graph-flow-search CP3, SC6/SC7): cross-diagram match list via
   // CP1's searchFlowDiagrams, recomputed whenever the term/toggle/diagram set
@@ -713,8 +713,12 @@ export function App() {
   function handleFlowSearchSelect(diagramId: string) {
     flowsViewRef.current?.selectDiagramById(diagramId);
   }
-  function handleFlowSearchEnter() {
-    const first = flowSearchResults[0];
+  function handleFlowSearchEnter(input: string) {
+    const term = input.trim();
+    if (!flowDiagrams || !term) return;
+    const first = input === flowSearchTerm
+      ? flowSearchResults[0]
+      : searchFlowDiagrams(flowDiagrams, term, flowSearchIncludeBody)[0];
     if (first) flowsViewRef.current?.selectDiagramById(first.diagramId);
   }
 
@@ -915,16 +919,29 @@ export function App() {
         <SearchBar
           ref={graphSearchBarRef}
           term={graphSearchTerm}
-          onTermChange={setGraphSearchTerm}
+          onTermChange={term => {
+            setGraphSearchTerm(term);
+            setGraphSearchSelected(null);
+          }}
           includeBody={graphSearchIncludeBody}
-          onIncludeBodyChange={setGraphSearchIncludeBody}
+          onIncludeBodyChange={includeBody => {
+            setGraphSearchIncludeBody(includeBody);
+            setGraphSearchSelected(null);
+          }}
           matchCount={graphSearchActive ? graphSearchMatchIds.length : null}
-          totalCount={model.nodes.length}
+          totalCount={model.nodes.length + (graphSearchRemoved?.length ?? 0)}
           onEnter={handleGraphSearchEnter}
           placeholder="Search entities…"
           ariaLabel="Search graph"
           className="viewer-search-bar--graph"
-        />
+        >
+          {graphSearchTable && (
+            <div className="graph-search-table">
+              <span>{graphSearchTable}</span>
+              <CopySchemaName key={graphSearchTable} name={graphSearchTable} kind="table" />
+            </div>
+          )}
+        </SearchBar>
       )}
       {/* Flow search bar (graph-flow-search CP3) — mounted while Flows view is active and diagrams exist. */}
       {view === 'flow' && (flowDiagrams?.length ?? 0) > 0 && (

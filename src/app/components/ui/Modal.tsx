@@ -45,8 +45,9 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
  * Either side edge drags to resize; the width persists per `className` in
  * localStorage, and a double-click on an edge restores the default.
  */
-export function Modal({ title, onClose, children, className, headerExtra, stacked }: {
+export function Modal({ title, titleAction, onClose, children, className, headerExtra, stacked }: {
   title: string;
+  titleAction?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   className?: string;
@@ -162,7 +163,9 @@ export function Modal({ title, onClose, children, className, headerExtra, stacke
         >
           <button className="modal-close" onClick={onClose} ref={closeRef}>×</button>
           <div className="modal-header">
-            <h1 id={titleId}>{title}</h1>
+            {titleAction ? (
+              <div className="schema-name-heading"><h1 id={titleId}>{title}</h1>{titleAction}</div>
+            ) : <h1 id={titleId}>{title}</h1>}
             {headerExtra}
           </div>
           {children}

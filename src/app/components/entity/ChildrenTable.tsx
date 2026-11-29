@@ -1,5 +1,6 @@
 import type { ModelNode, ModelEdge } from '../../../model/parse';
 import { relationshipRowKey } from '../../logic/relationship-key';
+import { CopySchemaName } from '../ui/CopySchemaName';
 
 /**
  * Unified relationships table for the entity modal and the data dictionary card.
@@ -52,6 +53,7 @@ export function ChildrenTable({
                     >
                       {e.source}
                     </a>
+                    <CopySchemaName name={e.source} kind="table" />
                   </td>
                   <td>{e.identifying ? 'Identifying' : 'Referential'}</td>
                   <td>
@@ -101,6 +103,7 @@ export function ChildrenTable({
                   <a className="fk-link" onClick={() => onNavigate(edge.source)}>
                     {edge.source}
                   </a>
+                  <CopySchemaName name={edge.source} kind="table" />
                 </td>
                 <td>{edge.identifying ? 'Identifying' : 'Referential'}</td>
                 <td>{edge.predicate.fwd}{edge.predicate.rev !== edge.predicate.fwd && <span className="predicate-rev">{edge.predicate.rev}</span>}</td>

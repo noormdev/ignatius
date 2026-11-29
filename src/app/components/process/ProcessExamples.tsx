@@ -1,6 +1,7 @@
 import type { FlowDiagram, FlowProcess } from '../../../flows/flow-parse';
 import { processExampleBlocks } from '../../../flows/process-example-blocks';
 import { ExampleCell } from '../ui/ExampleCell';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import { useSettings } from '../../hooks/useSettings';
 import { changeRowClass, type ExplainedChanges } from '../../logic/change-marks';
 import { RowTag } from '../entity/ExamplesAccordion';
@@ -20,7 +21,9 @@ export function ProcessExamples({ examples, changes, diagrams = null }: { exampl
 
   return (
     <div className="flow-process-examples">
-      {blocks.map(({ entry, key }) => {
+      {blocks.map(({ direction, entry, key }) => {
+        const counterpart = direction === 'in' ? entry.from : entry.to;
+        const table = counterpart?.startsWith('db:') ? counterpart.slice('db:'.length) : undefined;
         // Columns = union of keys across all rows, in insertion order
         const colSet = new Set<string>();
         for (const row of entry.rows) {
@@ -37,11 +40,14 @@ export function ProcessExamples({ examples, changes, diagrams = null }: { exampl
         return (
           // The setting and the change are in the key so a <details> the user toggled remounts and takes the new `open`.
           <details key={`${key}-${alwaysOpenExamples}-${changed}`} className="modal-examples doc-section" open={alwaysOpenExamples || changed || entry.rows.length <= 3 || undefined}>
-            <summary>{key} ({entry.rows.length} row{entry.rows.length === 1 ? '' : 's'})</summary>
+            <summary>
+              {key} ({entry.rows.length} row{entry.rows.length === 1 ? '' : 's'})
+              {table && <CopySchemaName name={table} kind="table" />}
+            </summary>
             <div className="table-scroll">
               <table>
                 <thead>
-                  <tr>{cols.map(c => <th key={c}>{c}</th>)}</tr>
+                  <tr>{cols.map(c => <th key={c}>{table ? <span className="schema-name">{c}<CopySchemaName name={c} kind="column" /></span> : c}</th>)}</tr>
                 </thead>
                 <tbody>
                   {entry.rows.map((row, ri) => {

@@ -1,5 +1,6 @@
 import type { FlowProcess, FlowEdge, FlowEndpoint } from '../../../flows/flow-parse';
 import { KindMarker } from './KindMarker';
+import { CopySchemaName } from '../ui/CopySchemaName';
 
 /** One resolved Data-cell for an IoTable row. `isColumn` renders as `<code>`. */
 export type IoRowCell = { text: string; isColumn: boolean };
@@ -80,9 +81,9 @@ export function IoTable({
 
       return resolveIoRowCells(edge, otherEp).map((cell, i) => (
         <tr key={`${direction}-${entityId}-${cell.text}-${i}`}>
-          <td>{renderEntityCell()}</td>
+          <td>{renderEntityCell()}<CopySchemaName name={entityId} kind="table" /></td>
           <td><KindMarker ep={otherEp} processes={allProcesses} /></td>
-          <td>{cell.isColumn ? <code>{cell.text}</code> : cell.text}</td>
+          <td>{cell.isColumn ? <><code>{cell.text}</code><CopySchemaName name={cell.text} kind="column" /></> : cell.text}</td>
           <td>{dirLabel}</td>
         </tr>
       ));

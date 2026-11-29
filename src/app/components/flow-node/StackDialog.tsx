@@ -3,6 +3,7 @@ import { storeCapLabel, type StackNodeData, type StackRow, type StackMember } fr
 import type { FlowCluster } from '../../../flows/flow-clusters';
 import type { GroupConfig } from '../../../model/parse';
 import { Modal } from '../ui/Modal';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import { CommentButton } from '../changes/FeedbackControls';
 import { ChangeBadge } from '../changes/ChangeBadge';
 import type { FlowDiagram } from '../../../flows/flow-parse';
@@ -62,13 +63,16 @@ function StackDialogRow({ row, depth, memberIndex, review, onOpenEntity }: {
     return (
       <tr>
         <td style={indent}>
-          <a
-            href={`#entity-${row.storeId}`}
-            className="entity-link"
-            onClick={e => { e.preventDefault(); onOpenEntity(row.storeId); }}
-          >
-            {storeCapLabel(row.storeKind, row.storeNum)} {row.displayName}
-          </a>
+          <span className={row.storeKind === 'db' ? 'schema-name' : undefined}>
+            <a
+              href={`#entity-${row.storeId}`}
+              className="entity-link"
+              onClick={e => { e.preventDefault(); onOpenEntity(row.storeId); }}
+            >
+              {storeCapLabel(row.storeKind, row.storeNum)} {row.displayName}
+            </a>
+            {row.storeKind === 'db' && <CopySchemaName name={row.storeId.slice('db:'.length)} kind="table" />}
+          </span>
           <MemberControls storeId={row.storeId} review={review} />
         </td>
       </tr>
@@ -143,13 +147,16 @@ function StackDialogExtra({ node, clusters, groups, processLabelById, onOpenEnti
     return (
       <div className="doc-section">
         <h2>Basetype</h2>
-        <a
-          href={`#entity-db:${basetype}`}
-          className="entity-link"
-          onClick={e => { e.preventDefault(); onOpenEntity(`db:${basetype}`); }}
-        >
-          {basetype}
-        </a>
+        <span className="schema-name">
+          <a
+            href={`#entity-db:${basetype}`}
+            className="entity-link"
+            onClick={e => { e.preventDefault(); onOpenEntity(`db:${basetype}`); }}
+          >
+            {basetype}
+          </a>
+          <CopySchemaName name={basetype} kind="table" />
+        </span>
       </div>
     );
   }

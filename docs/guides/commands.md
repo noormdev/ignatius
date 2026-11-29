@@ -46,6 +46,8 @@ ignatius serve [path] [-p|--port <port>] [--model <key>] [-o|--open]
 - **Dictionary** — one inline, searchable reference page fusing the entity data dictionary and the flow process dictionary. Every entity, process, external, and data store renders in full; a search box filters live across titles, descriptions, properties, and data types; cross-references are anchor links. No dialogs.
 - **Flows** — the DFD viewer (see [Process flows](flows.md)). A `db:` store node opens the same rich entity dialog as a graph node; a process, external, or non-`db` store opens a plain markdown dialog.
 
+Use the copy icon beside a table or column name to copy its exact model identifier. Hover over a table on a diagram or open its details on a touch screen. In Graph, you can also search for a table, press Enter to select the match, then Tab to its copy icon. In Flows, contract copy icons are shown for database tables and columns, not for other stores' data.
+
 While serving, a findings panel lists any schema problems and updates on every save. See [Validation and findings](validation.md).
 
 `serve` also diffs the model against the last approved state and marks what changed in all three views, with a Changes panel that lists each change beside the note that explains it. See [Change review](change-review.md).

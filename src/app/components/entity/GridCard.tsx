@@ -1,6 +1,7 @@
 import type { ModelNode } from '../../../model/parse';
 import { ClassificationBadge } from './ClassificationBadge';
 import { ChangeBadge } from '../changes/ChangeBadge';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import type { ChangeMark } from '../../logic/change-marks';
 
 /**
@@ -66,7 +67,9 @@ export function GridCard({
       onClick={handleClick}
     >
       <div className="dict-grid-card-header">
-        <span className="dict-grid-card-name">{node.id}</span>
+        <span className="schema-name-heading">
+          <span className="dict-grid-card-name">{node.id}</span><CopySchemaName name={node.id} kind="table" />
+        </span>
         <button
           className="dict-grid-card-info"
           aria-label={`Open ${node.id} details`}
@@ -83,7 +86,7 @@ export function GridCard({
       {pkCols.length > 0 && (
         <div className="dict-grid-card-pk">
           {pkCols.map(col => (
-            <span key={col} className="dict-grid-card-pk-col">{col}</span>
+            <span key={col} className="dict-grid-card-pk-col">{col}<CopySchemaName name={col} kind="column" /></span>
           ))}
         </div>
       )}

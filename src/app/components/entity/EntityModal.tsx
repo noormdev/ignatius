@@ -6,6 +6,7 @@ import type { ProcessUsage } from '../../../flows/flow-usage-index';
 import { hexToRgba } from '../../logic/color';
 import { upgradeMissingLinksInContainer } from '../../dom/body-links';
 import { Modal } from '../ui/Modal';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import { ColumnsTable } from './ColumnsTable';
 import { ChildrenTable } from './ChildrenTable';
 import { ExamplesAccordion } from './ExamplesAccordion';
@@ -71,7 +72,9 @@ export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors
         </span>
       )}
       <span className="pk-label">
-        PK: {selected.pk.join(', ')}
+        PK: {selected.pk.map((name, i) => (
+          <span key={name}>{i > 0 && ', '}{name}<CopySchemaName name={name} kind="column" /></span>
+        ))}
       </span>
       <ChangeBadge mark={changes?.mark} changes={changes} />
       <CommentButton target={{ entity: selected.id }} />
@@ -79,7 +82,7 @@ export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors
   );
 
   return (
-    <Modal title={selected.id.replace(/_/g, ' ')} onClose={onClose} headerExtra={badges}>
+    <Modal title={selected.id.replace(/_/g, ' ')} titleAction={<CopySchemaName name={selected.id} kind="table" />} onClose={onClose} headerExtra={badges}>
       <ColumnsTable
         node={selected}
         edges={edges}

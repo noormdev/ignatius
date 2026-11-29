@@ -34,6 +34,85 @@ a {
   height: 100%;
 }
 
+.schema-copy {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-start: 0.2em;
+}
+
+.schema-name {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.schema-copy button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.schema-copy button:hover,
+.schema-copy button:focus-visible {
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+
+.schema-copy svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.schema-name-heading {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.graph-schema-copy {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+.graph-schema-copy .schema-copy,
+.flow-schema-copy .schema-copy {
+  margin: 0;
+}
+
+.flow-schema-copy {
+  color: var(--color-text-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flow-schema-name:hover > .flow-schema-copy,
+.flow-schema-copy:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.flow-schema-copy .schema-copy {
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+
+@media print {
+  .schema-copy {
+    display: none;
+  }
+}
+
 /* Branding block — top-left, fixed */
 .branding-block {
   position: fixed;
@@ -2751,6 +2830,24 @@ button.changes-panel-item:hover {
   width: 100%;
 }
 
+.graph-search-table {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 6px 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  font-size: 0.8rem;
+}
+
+.graph-search-table > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 1100px) {
   .viewer-search-input {
     width: 160px;
@@ -2778,6 +2875,9 @@ button.changes-panel-item:hover {
     top: calc(100% + 4px);
     transform: translateX(-50%);
     margin-left: 0;
+  }
+  .graph-search-table {
+    margin-top: 20px;
   }
   .side-panel-stack {
     --panel-top: calc(max(var(--search-bar-top, 12px), var(--flow-search-bar-top, 0px), var(--below-branding)) + 76px);
@@ -3957,6 +4057,21 @@ a.dict-link-missing:hover {
 .dict-nav-subtype {
   margin-left: 1rem;
   font-size: 0.78rem;
+}
+
+.dict-nav-table {
+  position: relative;
+}
+
+.dict-nav-table > .dict-nav-link {
+  padding-inline-end: 2.5rem;
+}
+
+.dict-nav-table > .schema-copy {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 /* No-results message */
