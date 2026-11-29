@@ -298,7 +298,7 @@ In the flow view's groups collapse level, a group is also a stacking bucket: sto
 ## The .ignatius folder
 
 
-`ignatius serve` keeps its change-review state in `.ignatius/` at the model root: `baseline.json` is the model as last approved, and `changes/` holds one markdown change note per edit session. Neither is parsed as model files. The folder is local and never committed, so the model root carries a `.gitignore` with the line `.ignatius/`. ignatius creates the file or appends the line whenever it writes the baseline (the first `serve`, or `approve`). See [Change review](change-review.md) for the note format and `ignatius approve`.
+`ignatius serve` keeps its change-review state in `.ignatius/` at the model root: `baseline.json` is the model as last approved, `seen.json` records when each pending change first appeared, `changes/` holds one markdown change note per edit session, and `feedback/` holds one file per comment or rejection from the viewer. None is parsed as model files. The folder is local and never committed, so the model root carries a `.gitignore` with the line `.ignatius/`. ignatius creates the file or appends the line whenever it writes the baseline (the first `serve`, or `approve`). See [Change review](change-review.md) for the note format, `ignatius approve`, and `ignatius feedback`.
 
 
 ## The flows folder

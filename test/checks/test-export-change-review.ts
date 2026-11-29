@@ -42,6 +42,10 @@ try {
   mkdirSync(join(dir, '.ignatius/changes'), { recursive: true });
   writeFileSync(join(dir, '.ignatius/changes/hostile.md'), '---\ntitle: "<!--<script> </script><script>alert(1)</script>"\nentities:\n  Person: [nickname]\n---\n\nWhy.\n');
 
+  mkdirSync(join(dir, '.ignatius/feedback'), { recursive: true });
+  writeFileSync(join(dir, '.ignatius/feedback/aaaa1111.md'), '---\nkind: reject\ntarget:\n  entity: Person\ncreated: 2026-11-26T10:00:00.000Z\n---\n\nNot yet.\n');
+  writeFileSync(join(dir, '.ignatius/feedback/bbbb2222.md'), '---\nkind: comment\ntarget:\n  entity: Person\ncreated: 2026-11-26T10:05:00.000Z\n---\n\nIs nickname optional?\n');
+
   const reviewed = await exportHtml('with-baseline.html');
   const match = /window\.__CHANGE_REVIEW__ = (\{.*?\}); window\./s.exec(injection(reviewed.html));
   assert(match !== null, 'FAIL: an approved model exports its change review');
@@ -61,6 +65,38 @@ try {
   await page.waitForFunction(() => Object.keys(window.__IGNATIUS_GLOW__ ?? {}).length > 0, undefined, { timeout: 15_000 });
   const glow = await page.evaluate(() => window.__IGNATIUS_GLOW__ ?? {});
   assert('Person' in glow, `FAIL: the changed Person node glows in the export ${JSON.stringify(Object.keys(glow))}`);
+
+  // A static export shows the feedback and offers no way to write any.
+  await page.goto(`file://${reviewed.path}#view=dict`);
+  await page.reload();
+  const badge = page.locator('#entity-Person .dict-entity-header .change-badge--button');
+  await badge.waitFor({ timeout: 15_000 });
+  await badge.scrollIntoViewIfNeeded();
+  await badge.click();
+  const changePopover = page.locator('[data-ignatius="change-popover"]');
+  await changePopover.waitFor({ timeout: 5_000 });
+  assert((await changePopover.innerText()).includes('Not yet.'), 'FAIL: the export popover shows the rejection reason');
+  assert(await changePopover.locator('[data-action]').count() === 0 && await changePopover.locator('textarea').count() === 0, 'FAIL: the export change popover has no buttons or textarea');
+  await page.keyboard.press('Escape');
+  await page.locator('#entity-Person [data-ignatius="comment-button"]').first().click();
+  const feedbackPopover = page.locator('[data-ignatius="feedback-popover"]');
+  await feedbackPopover.waitFor({ timeout: 5_000 });
+  assert((await feedbackPopover.innerText()).includes('Is nickname optional?'), 'FAIL: the export comment popover lists the comment');
+  assert(await feedbackPopover.locator('[data-action]').count() === 0 && await feedbackPopover.locator('textarea').count() === 0, 'FAIL: the export comment popover has no buttons or textarea');
+  assert(await page.locator('.changes-panel [data-action]').count() === 0, 'FAIL: the export Changes panel has no write buttons');
+
+  // A clean diff with one unreadable feedback file still shows the panel, counts the file as one to review.
+  await approve(dir);
+  rmSync(join(dir, '.ignatius/feedback'), { recursive: true });
+  mkdirSync(join(dir, '.ignatius/feedback'), { recursive: true });
+  writeFileSync(join(dir, '.ignatius/feedback/cccc3333.md'), '---\nkind: [unclosed\n---\n');
+  const broken = await exportHtml('broken-feedback.html');
+  await page.goto(`file://${broken.path}#view=graph`);
+  await page.reload();
+  await page.waitForSelector('.changes-panel', { timeout: 15_000 });
+  const panelText = await page.locator('.changes-panel').first().innerText();
+  assert(panelText.includes('File errors (1)'), 'FAIL: a lone unreadable feedback file shows under File errors (1)', panelText);
+  assert(panelText.includes('1 to review'), 'FAIL: the header counts an unreadable feedback file as one to review', panelText);
 
   console.log(process.exitCode ? '\nexport-change-review: failures above.' : '\nAll export-change-review checks passed.');
 } finally {

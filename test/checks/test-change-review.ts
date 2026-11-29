@@ -167,13 +167,12 @@ check('identical snapshots produce no items', diffSnapshots(base(), base()).leng
   invoice.group = 'billing';
   invoice.description = 'Changed';
   invoice.classification = 'Dependent';
-  invoice.examples = [{ invoice_id: 2, name: 'two' }];
   const item = only(diffSnapshots(base(), current));
   const fields = item?.scope === 'entity' ? [...(item.fields ?? [])].sort() : [];
   check(
     'entity attribute changes yield one changed entity item naming the fields',
     item?.scope === 'entity' && item.kind === 'changed'
-      && JSON.stringify(fields) === JSON.stringify(['classification', 'description', 'examples', 'group']),
+      && JSON.stringify(fields) === JSON.stringify(['classification', 'description', 'group']),
     item,
   );
 }
@@ -390,12 +389,14 @@ check('identical snapshots produce no items', diffSnapshots(base(), base()).leng
   billCustomer.outputs = [flowEdge('proc:bill-customer', 'db:Receipt', 'order-to-cash')];
   at(at(current.flows, 0).externals, 0).description = 'Buyer';
   at(current.flows, 0).storeRefs = [];
+  at(current.flows, 0).edges = [flowEdge('proc:bill-customer', 'db:Receipt', 'order-to-cash')];
   const items = diffSnapshots(base(), current);
   const changedProcess = items.find(i => i.scope === 'flow' && i.node === 'bill-customer');
   check(
-    'changed process names label and outputs',
+    'changed process names its label; its arrows are their own items',
     changedProcess?.scope === 'flow' && changedProcess.kind === 'changed'
-      && JSON.stringify([...(changedProcess.fields ?? [])].sort()) === JSON.stringify(['label', 'outputs']),
+      && JSON.stringify(changedProcess.fields) === JSON.stringify(['label'])
+      && items.some(i => i.scope === 'dataflow' && i.kind === 'added' && i.dataflow === 'bill-customer -> Receipt'),
     items,
   );
   check('changed external yields a changed flow item', items.some(i => i.scope === 'flow' && i.kind === 'changed' && i.node === 'Customer'), items);
@@ -531,7 +532,17 @@ for (const [label, text] of [
 }
 
 function note(file: string, entities: Record<string, string[]>, flows: Record<string, string[]> = {}): ChangeNote {
-  return { file, title: file, entities, flows, bodyHtml: '' };
+  return {
+    file,
+    title: file,
+    entities,
+    flows,
+    dataflows: {},
+    reasons: { entities: {}, columns: {}, diagrams: {}, nodes: {}, dataflows: {}, examples: {} },
+    addresses: [],
+    writtenAt: '2026-01-01T00:00:00.000Z',
+    bodyHtml: '',
+  };
 }
 
 function review(items: ChangeItem[], notes: ChangeNote[], baseline = base()): ChangeReview {
@@ -687,6 +698,132 @@ for (const { row, item, covering, silent } of coverageRows) {
       && itemLabel(dependent, null) === 'Task_Dependency → Task (task_id) — relationship added',
     [itemLabel(dependsOn, null), itemLabel(dependent, null)],
   );
+}
+
+function parsedNote(file: string, frontmatter: string): ChangeNote | { file: string; error: string } {
+  return parseChangeNote(file, ['---', 'title: T', frontmatter, '---', '', 'Body.', ''].join('\n'));
+}
+
+function noteOf(file: string, frontmatter: string): ChangeNote {
+  const parsed = parsedNote(file, frontmatter);
+  if ('error' in parsed) throw new Error(parsed.error);
+  return parsed;
+}
+
+function editedBase(): ModelSnapshot {
+  const current = base();
+  const invoice = at(current.model.nodes, 1);
+  invoice.group = 'billing';
+  invoice.columns = { ...invoice.columns, name: { type: 'text', nullable: true } };
+  current.model.edges[0] = edge('Invoice', 'Customer', { identifying: true });
+  at(at(current.flows, 0).processes, 0).label = 'Bill the customer';
+  return current;
+}
+
+{
+  const forms = [
+    ['list form', 'entities:\n  Invoice: [name]\nflows:\n  order-to-cash: [bill-customer]'],
+    ['mapping form, columns list', 'entities:\n  Invoice:\n    columns: [name]\nflows:\n  order-to-cash:\n    nodes: [bill-customer]'],
+    ['mapping form, columns mapping', 'entities:\n  Invoice:\n    why: Billing\n    columns:\n      name: Nullable now\nflows:\n  order-to-cash:\n    why: Flow\n    nodes:\n      bill-customer: Relabelled'],
+  ] as const;
+  const outcomes = forms.map(([name, frontmatter]) => {
+    const note = noteOf('n.md', frontmatter);
+    const review = crossCheck(diffSnapshots(base(), editedBase()), [note], base().model);
+    return { name, names: [note.entities, note.flows], status: review.items.map(i => i.status + ':' + i.notes.join()).sort() };
+  });
+  const first = outcomes[0];
+  check(
+    'every note value form names the same entities, columns, and nodes and covers the same items as the list form',
+    first !== undefined && outcomes.every(o => JSON.stringify(o.names) === JSON.stringify(first.names) && JSON.stringify(o.status) === JSON.stringify(first.status)),
+    outcomes,
+  );
+}
+
+{
+  const note = noteOf('n.md', 'entities:\n  Invoice: Reworked for billing\n  Order: [status]\n  Customer: ~');
+  check(
+    'string form names the entity with no columns; list and null forms keep their meaning',
+    JSON.stringify(note.entities) === JSON.stringify({ Invoice: [], Order: ['status'], Customer: [] }),
+    note.entities,
+  );
+  const review = crossCheck(diffSnapshots(base(), editedBase()), [note], base().model);
+  const entityItem = review.items.find(i => i.scope === 'entity');
+  check('string form is the entity-level reason', entityItem?.reasons.length === 1 && entityItem.reasons[0]?.text === 'Reworked for billing', entityItem);
+}
+
+{
+  const bad: [string, string][] = [
+    ['why not a string', 'entities:\n  Invoice:\n    why: [a]'],
+    ['columns not a list or mapping', 'entities:\n  Invoice:\n    columns: 3'],
+    ['columns list with a non-string', 'entities:\n  Invoice:\n    columns: [a, 2]'],
+    ['columns mapping with a non-string reason', 'entities:\n  Invoice:\n    columns:\n      a: [x]'],
+    ['unknown key in the entity mapping', 'entities:\n  Invoice:\n    notes: x'],
+    ['entity value of a number', 'entities:\n  Invoice: 7'],
+    ['flow why not a string', 'flows:\n  order-to-cash:\n    why: 1'],
+    ['nodes mapping with a non-string reason', 'flows:\n  order-to-cash:\n    nodes:\n      a: 1'],
+    ['unknown key in the flow mapping', 'flows:\n  order-to-cash:\n    columns: [a]'],
+    ['addresses not a list', 'addresses: abc12345'],
+    ['addresses with a non-string', 'addresses: [abc12345, 4]'],
+  ];
+  for (const [name, frontmatter] of bad) {
+    const parsed = parsedNote('bad.md', frontmatter);
+    check('bad note form is a note error: ' + name, 'error' in parsed && parsed.file === 'bad.md', parsed);
+  }
+  const ok = noteOf('n.md', 'addresses: [abc12345, 0f0f0f0f]');
+  check('addresses parses to a list of feedback ids', JSON.stringify(ok.addresses) === '["abc12345","0f0f0f0f"]', ok.addresses);
+  check('a note without addresses has an empty list', noteOf('n.md', 'entities: ~').addresses.length === 0);
+}
+
+{
+  const items = diffSnapshots(base(), editedBase());
+  const mapping = noteOf('map.md', [
+    'entities:',
+    '  Invoice:',
+    '    why: Billing group',
+    '    columns:',
+    '      name: Nullable now',
+    '  Customer: Customer side',
+    'flows:',
+    '  order-to-cash:',
+    '    why: Flow level',
+    '    nodes:',
+    '      bill-customer: Relabelled',
+  ].join('\n'));
+  const listNote = noteOf('list.md', 'entities:\n  Invoice: [name]');
+  const review = crossCheck(items, [mapping, listNote], base().model);
+  const find = (pred: (i: (typeof review.items)[number]) => boolean) => review.items.find(pred);
+  const text = (item: ReturnType<typeof find>) => item?.reasons.map(r => r.note + '=' + r.text).join('|');
+
+  check('entity item takes the entity why from each covering note that gives one', text(find(i => i.scope === 'entity')) === 'map.md=Billing group', find(i => i.scope === 'entity'));
+  check('column item takes its column reason; a list-form note gives none', text(find(i => i.scope === 'column')) === 'map.md=Nullable now', find(i => i.scope === 'column'));
+  check('column item is still covered by both notes', find(i => i.scope === 'column')?.notes.length === 2);
+  check('relationship item takes the source entity reason before the target', text(find(i => i.scope === 'relationship')) === 'map.md=Billing group', find(i => i.scope === 'relationship'));
+  check('flow node item takes its node reason', text(find(i => i.scope === 'flow' && i.node === 'bill-customer')) === 'map.md=Relabelled');
+
+  const targetOnly = crossCheck(items, [noteOf('t.md', 'entities:\n  Customer: Customer side')], base().model);
+  check('relationship item falls back to the target entity reason', text(targetOnly.items.find(i => i.scope === 'relationship')) === 't.md=Customer side');
+
+  const diagramWhy = crossCheck(items, [noteOf('d.md', 'flows:\n  order-to-cash:\n    why: Flow level\n    nodes: [bill-customer]')], base().model);
+  check('a covered node without its own reason falls back to the diagram why', text(diagramWhy.items.find(i => i.scope === 'flow')) === 'd.md=Flow level');
+
+  const plain = crossCheck(items, [listNote], base().model);
+  check('items covered only by list-form notes have no reasons', plain.items.every(i => i.reasons.length === 0), plain.items);
+  check('unexplained items have no reasons', crossCheck(items, [], base().model).items.every(i => i.reasons.length === 0));
+
+  const added = base();
+  added.flows.push(diagram('refund'));
+  const diagramItem = crossCheck(diffSnapshots(base(), added), [noteOf('r.md', 'flows:\n  refund:\n    why: New refund flow')], base().model).items.find(i => i.scope === 'flow' && i.node === undefined);
+  check('diagram item takes the diagram why', text(diagramItem) === 'r.md=New refund flow', diagramItem);
+}
+
+{
+  const items = diffSnapshots(base(), editedBase());
+  const note = noteOf('s.md', 'entities:\n  Invoice: [name]\n  Payment: [amount]\nflows:\n  order-to-cash: [bill-customer, ghost]');
+  const unapproved = crossCheck(items, [note], base().model);
+  check('names with no change item are claims', unapproved.claims.length === 2, unapproved.claims);
+  const approved = { entities: ['Payment'], nodes: [{ diagramPath: 'order-to-cash', node: 'ghost' }], dataflows: [] };
+  const review = crossCheck(items, [note], base().model, { approved });
+  check('approved entities and nodes are not reported as named but unchanged', review.claims.length === 0, review.claims);
 }
 
 if (failures > 0) {

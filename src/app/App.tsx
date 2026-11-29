@@ -36,6 +36,7 @@ import { FlowSearchResults } from './components/flow/FlowSearchResults';
 import { EntityModal } from './components/entity/EntityModal';
 import { FindingsPanel } from './components/findings/FindingsPanel';
 import { ChangesPanel } from './components/changes/ChangesPanel';
+import { publishReviewActions } from './components/changes/review-actions';
 import { entityChanges } from './logic/change-marks';
 import { LegendModal } from './views/flow/LegendModal';
 import { FlowsView } from './views/flow/FlowsView';
@@ -769,6 +770,16 @@ export function App() {
   // Keep the ref in sync so cy-init closures and early-declared functions always
   // read the live index without re-running effects or causing stale-closure bugs.
   modelIndexRef.current = modelIndex;
+
+  useEffect(() => {
+    publishReviewActions({
+      live: window.__IGNATIUS_MODE__ !== 'static',
+      feedback: diff?.feedback ?? [],
+      notes: diff?.notes ?? [],
+      refresh: refreshDiff,
+    });
+    // refreshDiff closes over nothing that changes.
+  }, [diff]);
 
   return (
     <div className="app" ref={appRef}>

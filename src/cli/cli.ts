@@ -6,7 +6,8 @@ import { parseModels } from '../model/parse';
 import { pickModel } from './resolve-model';
 // Static on purpose: lazy-importing change-store or export-model, which server.ts imports
 // statically, makes the compiled binary throw `__promiseAll is not defined` at startup.
-import { approve } from '../model/change-store';
+import { ApproveError, approveAll, approveTargets, openFeedback, targetLabel, type ApproveTargets } from '../model/change-store';
+import { normalizeDataflowName } from '../model/change-review';
 import { exportModel } from '../generators/export-model';
 import { VERSION } from './version';
 import type { RouterFile } from '../router/build';
@@ -363,14 +364,121 @@ const approveCmd = defineCommand({
       type: 'string',
       description: 'Model key to use when multiple models are found',
     },
+    entity: {
+      type: 'string',
+      description: 'Approve only this entity and everything that touches it; repeatable',
+    },
+    node: {
+      type: 'string',
+      description: 'Approve only this flow node, as <diagramPath>/<node>; repeatable',
+    },
+    dataflow: {
+      type: 'string',
+      description: 'Approve only the arrows from one node to another, as "<diagramPath>/<from> -> <to>"; repeatable',
+    },
+  },
+  async run({ args, rawArgs }) {
+    const base = args.path ? resolve(args.path) : process.cwd();
+    const dir = await pickModel(base, args.model);
+    const entities = flagValues(rawArgs, 'entity');
+    const nodeArgs = flagValues(rawArgs, 'node');
+    const nodes: ApproveTargets['nodes'] = [];
+    for (const arg of nodeArgs) {
+      const slash = arg.lastIndexOf('/');
+      if (slash <= 0 || slash === arg.length - 1) {
+        process.stderr.write(`Error: --node needs <diagramPath>/<node>, got "${arg}".\n`);
+        process.exit(1);
+      }
+      nodes.push({ diagramPath: arg.slice(0, slash), node: arg.slice(slash + 1) });
+    }
+    const dataflows: ApproveTargets['dataflows'] = [];
+    for (const arg of flagValues(rawArgs, 'dataflow')) {
+      const arrow = arg.indexOf('->');
+      const slash = arrow < 0 ? -1 : arg.lastIndexOf('/', arrow);
+      const dataflow = slash <= 0 ? null : normalizeDataflowName(arg.slice(slash + 1));
+      if (dataflow === null) {
+        process.stderr.write(`Error: --dataflow needs "<diagramPath>/<from> -> <to>", got "${arg}".\n`);
+        process.exit(1);
+      }
+      dataflows.push({ diagramPath: arg.slice(0, slash), dataflow });
+    }
+
+    try {
+      if (entities.length === 0 && nodes.length === 0 && dataflows.length === 0) {
+        const { items, notes, skipped } = await approveAll(dir);
+        console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
+        if (skipped.length > 0) console.log(`Skipped: ${skipped.join(', ')}`);
+        return;
+      }
+      const { items, notes } = await approveTargets(dir, { entities, nodes, diagrams: [], dataflows });
+      console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
+    } catch (err) {
+      if (!(err instanceof ApproveError)) throw err;
+      process.stderr.write(`Error: ${err.message}\n`);
+      process.exit(1);
+    }
+  },
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
+// feedback
+// ──────────────────────────────────────────────────────────────────────────────
+
+const feedbackCmd = defineCommand({
+  meta: {
+    name: 'feedback',
+    description: 'List open viewer feedback: rejections first, then comments, oldest first',
+  },
+  args: {
+    path: {
+      type: 'positional',
+      description: 'Path to search for a model root (default: cwd)',
+      required: false,
+    },
+    model: {
+      type: 'string',
+      description: 'Model key to use when multiple models are found',
+    },
+    json: {
+      type: 'boolean',
+      description: 'Print the feedback as JSON',
+      default: false,
+    },
   },
   async run({ args }) {
     const base = args.path ? resolve(args.path) : process.cwd();
     const dir = await pickModel(base, args.model);
-    const { items, notes } = await approve(dir);
-    console.log(`Approved ${items} change(s), cleared ${notes} note(s).`);
+    const { feedback, feedbackErrors } = await openFeedback(dir);
+    for (const { file, error } of feedbackErrors) process.stderr.write(`Unreadable feedback ${file}: ${error}\n`);
+    const ordered = [...feedback.filter(f => f.kind === 'reject'), ...feedback.filter(f => f.kind === 'comment')];
+    if (args.json) {
+      console.log(JSON.stringify(ordered, null, 2));
+      return;
+    }
+    if (ordered.length === 0) {
+      console.log('No open feedback.');
+      return;
+    }
+    for (const f of ordered) {
+      console.log(`${f.id}  ${f.kind}  ${targetLabel(f.target)}  ${f.created}`);
+      if (f.body !== '') console.log(f.body.split('\n').map(line => `    ${line}`).join('\n'));
+    }
   },
 });
+
+/** Every value of a repeatable flag; citty keeps only the last one. */
+function flagValues(rawArgs: string[], name: string): string[] {
+  const values: string[] = [];
+  rawArgs.forEach((arg, index) => {
+    if (arg === `--${name}`) {
+      const next = rawArgs[index + 1];
+      if (next !== undefined && !next.startsWith('--')) values.push(next);
+    } else if (arg.startsWith(`--${name}=`)) {
+      values.push(arg.slice(name.length + 3));
+    }
+  });
+  return values;
+}
 
 // ──────────────────────────────────────────────────────────────────────────────
 // version
@@ -435,6 +543,7 @@ const main = defineCommand({
     flow: flowCmd,
     export: exportCmd,
     approve: approveCmd,
+    feedback: feedbackCmd,
     version: versionCmd,
     update: updateCmd,
   },

@@ -1,6 +1,6 @@
 ---
 type: Domain
-description: Bun.serve() HTTP server exposing the model/flow JSON API, the change-review approve endpoint, the standalone-HTML export endpoint, SSE live-reload, and the SPA shell behind `ignatius serve`.
+description: Bun.serve() HTTP server exposing the model/flow JSON API, the change-review approve and feedback endpoints, the standalone-HTML export endpoint, SSE live-reload, and the SPA shell behind `ignatius serve`.
 tags: [server, bun-serve, sse, change-review]
 ---
 
@@ -8,11 +8,11 @@ tags: [server, bun-serve, sse, change-review]
 
 ## What it does
 
-Without [`src/server/server.ts`](../../src/server/server.ts) there is no way to view a model or a flow diagram in a browser, no live-reload when a model file changes on disk, and no way to review what an agent changed in a model and approve it, and no way to export the current view as a standalone HTML file: it is the process a running `ignatius serve` invocation actually is. The file is a single-file domain exporting `serveCommand(modelsDir, opts)`, which starts a `Bun.serve()` instance that serves the ignatius SPA shell and its JSON/SSE API for one model directory.
+Without [`src/server/server.ts`](../../src/server/server.ts) there is no way to view a model or a flow diagram in a browser, no live-reload when a model file changes on disk, and no way to review what an agent changed in a model, approve it, reject it, or comment on it, and no way to export the current view as a standalone HTML file: it is the process a running `ignatius serve` invocation actually is. The file is a single-file domain exporting `serveCommand(modelsDir, opts)`, which starts a `Bun.serve()` instance that serves the ignatius SPA shell and its JSON/SSE API for one model directory.
 
 ## How it works
 
-`serveCommand` registers every route on `Bun.serve`'s native `routes` map (no router library), wires an `fs.watch` on `modelsDir` plus a stat poll on the change-review baseline file, and returns a `ServeHandle = { server, stop }`. The domain's real logic sits in the `/api/flow` branch, the SSE broadcast loop that drives hot reload, the review/approve cycle built on `/api/model` and `/api/approve`, and the `/api/export` body cap and view-state filter.
+`serveCommand` registers every route on `Bun.serve`'s native `routes` map (no router library), wires an `fs.watch` on `modelsDir` plus a stat poll on the change-review baseline file, and returns a `ServeHandle = { server, stop }`. The domain's real logic sits in the `/api/flow` branch, the SSE broadcast loop that drives hot reload, the review cycle built on `/api/model`, `/api/approve`, and `/api/feedback`, and the `/api/export` body cap and view-state filter.
 
 ### `serveCommand`'s route table
 
@@ -23,14 +23,16 @@ Without [`src/server/server.ts`](../../src/server/server.ts) there is no way to 
 | `/flow` | 302 redirect to `/#view=flow` |
 | `/flow-dict` | 302 redirect to `/#view=dict` (the process dictionary is fused into the SPA Dictionary view) |
 | `/api/model` | `parseModels(modelsDir)` then `validateModel(model)` then `layoutFingerprint(model)` then `buildReview(modelsDir, model)`; returns `{ model, parseGlobalErrors, validation, layoutKey, diff }`. `diff` is the change review, or `null` when `buildReview` rejects (the error is logged with `console.error`). |
-| `POST /api/approve` | any other method gets 405 with `Allow: POST`; a request failing `isSameOrigin` or `isLocalHost` gets 403; otherwise `approve(modelsDir)`, then `broadcast('model-changed')`, then returns `{ items, notes }` |
+| `POST /api/approve` | any other method gets 405 with `Allow: POST`; a request failing `isSameOrigin` or `isLocalHost` gets 403; the body is read through `readTextCapped` (413 over `MAX_REVIEW_BODY_BYTES`, 256 KB) and parsed as JSON when not empty (400 if invalid). `parseApproveTargets` reads `{ entities?, nodes?, diagrams?, dataflows? }` (400 when malformed; `dataflows` entries are `{ diagramPath, dataflow }`): a body naming none of them, or no body, calls `approveAll(modelsDir)`; otherwise `approveTargets(modelsDir, targets)`, where an `ApproveError` gives 400 with its message. Then `broadcast('model-changed')`, then returns `{ items, notes }` (`approveAll` adds `skipped`) |
+| `POST /api/feedback` | any other method gets 405 with `Allow: POST`; 403 on the same two guards; the body is capped like approve (413) and parsed as JSON (400). `parseFeedbackInput` reads `{ kind: 'comment' \| 'reject', target, body }` (400 when malformed); `createFeedback(modelsDir, input)`, then `broadcast('model-changed')`, then `201` with `{ id }`. A `FeedbackInputError` (an empty comment, a target not in the model, a rejection with nothing pending on the target, a rejected column) gives 400 with its message |
+| `DELETE /api/feedback/:id` | any other method gets 405 with `Allow: DELETE`; 403 on the same guards; 400 unless `isFeedbackId` accepts the id (8 lowercase hex characters); 404 when `removeFeedback` finds no such file; otherwise `broadcast('model-changed')` and `204` |
 | `POST /api/export` | any other method gets 405 with `Allow: POST`; a request failing `isSameOrigin` or `isLocalHost` gets 403; the body is read through `readTextCapped` (413 over `MAX_EXPORT_BODY_BYTES`, 5 MiB), parsed as JSON (400 if invalid), and reduced by `parseViewState` to `{ storage, hash }` (400 if the body is not an object with an object `storage`). `loadEmbeddedBundle()` is imported on demand (500 `Export bundle not built: run bun run build:bundle` on failure). `exportModel(modelsDir, bundle, { themeMode, viewState })` renders the HTML, returned as an attachment named `slugify(model._meta?.name ?? '')` + `.html`; an `exportModel` error gives 500 `Export failed: ...`. `themeMode` is `light` when `storage['ignatius-theme']` is `light`, else `dark`. |
 | `/api/flow` | see the branch diagram below; returns `{ diagrams, entityModel, validation, flowLayoutKeys, clusters }` in both branches |
 | `/api/asset?path=` | resolves `path` under `modelsDir`; 400 when `path` is missing, is absolute, or has a `normalize(path)` that starts with `..`; 404 if the resolved file doesn't exist; otherwise streams the `Bun.file` |
 | `/static/mermaid.js` | `mermaidJsPath` from [`src/generators/embedded-bundle.ts`](../../src/generators/embedded-bundle.ts), imported on demand and streamed as `text/javascript`; 404 `mermaid.js not built: run bun run build:bundle` when the import fails |
 | `/events` | SSE stream; disables Bun's idle timeout, tracks its controller in `sseClients` |
 
-Function handlers answer every HTTP method; only `/api/approve` and `/api/export` check `req.method`.
+Function handlers answer every HTTP method; only `/api/approve`, `/api/feedback`, `/api/feedback/:id`, and `/api/export` check `req.method`.
 
 ### The `/api/flow` empty-state and populated branches converge on one response shape
 
@@ -47,9 +49,9 @@ flowchart TD
 
 Both branches return `diagrams`, `entityModel`, `validation`, `flowLayoutKeys`, and `clusters`. The empty-state branch parses the model solely to populate `entityModel`, and returns `diagrams: []`, `clusters: []`, `flowLayoutKeys: {}`, and an empty `validation` rather than omitting any key. A source comment on the guard names `entityModel` as the key whose absence would break a consumer.
 
-### Approve resets the review baseline and every open tab refetches
+### Approve and feedback writes change the review and every open tab refetches
 
-The change review compares the current parse against a stored baseline (`baselinePath(modelsDir)`, `baseline.json` under the ignatius directory in `modelsDir`). `/api/model` carries that comparison as `diff`; `/api/approve` accepts the current parse as the new baseline and deletes the change notes, as implemented in [`src/model/change-store.ts`](../../src/model/change-store.ts). The design is in [`docs/design/model-change-review.md`](../design/model-change-review.md).
+The change review compares the current parse against a stored baseline (`baselinePath(modelsDir)`, `baseline.json` under the ignatius directory in `modelsDir`). `/api/model` carries that comparison as `diff`, together with the open viewer feedback. `/api/approve` with no targets accepts the current parse as the new baseline and deletes the change notes, except for targets with an open rejection, which stay pending. With `entities`, `nodes`, or `diagrams` it patches only those targets into the baseline and deletes the notes whose names are all resolved. `/api/feedback` writes one file under `.ignatius/feedback/` and `DELETE /api/feedback/:id` removes it; neither moves the baseline. The logic is in [`src/model/change-store.ts`](../../src/model/change-store.ts), [`src/model/baseline-patch.ts`](../../src/model/baseline-patch.ts), and [`src/model/feedback-store.ts`](../../src/model/feedback-store.ts). The design is in [`docs/design/model-change-review.md`](../design/model-change-review.md).
 
 ```mermaid
 sequenceDiagram
@@ -61,14 +63,14 @@ sequenceDiagram
 
     UI->>Srv: POST (same-origin, local Host)
     Srv->>Srv: isSameOrigin, isLocalHost
-    Srv->>Store: approve(modelsDir)
+    Srv->>Store: approveAll or approveTargets(modelsDir)
     Store-->>Srv: items, notes
     Srv->>Cl: broadcast("model-changed")
     Srv-->>UI: JSON items, notes
     Cl-->>UI: model-changed, UI refetches /api/model
 ```
 
-The approve handler calls `broadcast('model-changed')` itself, so every connected tab refetches `/api/model`.
+The approve and feedback handlers call `broadcast('model-changed')` themselves, so every connected tab refetches `/api/model`.
 
 ### fs.watch coalesces bursty file events into one SSE broadcast per debounce window
 
@@ -117,7 +119,7 @@ flowchart TD
 | Constraint | Detail |
 |---|---|
 | `/api/flow` response shape is fixed across both branches | The empty-state branch (no `flows/` directory) still parses the model and returns `entityModel` and `clusters: []`; a consumer reading `entityModel` would break only on models with no `flows/` if the empty state omitted it. |
-| `/api/approve` and `/api/export` are POSTs guarded by header checks | The server listens on every interface and a bodyless POST is a CORS simple request. `isSameOrigin` rejects a `sec-fetch-site` other than `same-origin` and an `origin` whose host differs from `Host`; `isLocalHost` accepts only the hostnames `localhost`, a dotted IPv4 literal, or a bracketed IPv6 literal, because a DNS-rebound page reaches the server under its own domain name where every request looks same-origin. A client that sends neither `Origin` nor `Sec-Fetch-Site` (curl) passes `isSameOrigin`. `/api/export` takes a JSON body, but the same guards apply. |
+| `/api/approve`, `/api/feedback`, `DELETE /api/feedback/:id`, and `/api/export` are guarded by header checks | The server listens on every interface and a bodyless POST is a CORS simple request. `isSameOrigin` rejects a `sec-fetch-site` other than `same-origin` and an `origin` whose host differs from `Host`; `isLocalHost` accepts only the hostnames `localhost`, a dotted IPv4 literal, or a bracketed IPv6 literal, because a DNS-rebound page reaches the server under its own domain name where every request looks same-origin. A client that sends neither `Origin` nor `Sec-Fetch-Site` (curl) passes `isSameOrigin`. `/api/approve` and `/api/feedback` take small JSON bodies (capped at 256 KB) and `/api/export` takes a larger one; the same guards apply. |
 | `/api/export` caps the body while streaming and keeps only viewer keys | `readTextCapped` counts bytes per chunk and cancels the reader past 5 MiB, so a chunked body with no `content-length` is never buffered whole. `parseViewState` drops every `storage` entry whose key does not start with `ignatius-` or whose value is not a string, so arbitrary page localStorage never reaches `exportModel`. |
 | `/static/mermaid.js` and `/api/export` need a built bundle | Both import [`src/generators/embedded-bundle.ts`](../../src/generators/embedded-bundle.ts) lazily so the server still starts from source before `dist/static` exists; until `bun run build:bundle` runs they return 404 and 500 respectively. |
 | `diff` degrades to `null` instead of failing `/api/model` | A `buildReview` error is logged and the rest of the payload is still returned, so a consumer must treat `diff: null` as "no review available", not "no changes". |
@@ -131,7 +133,7 @@ flowchart TD
 
 ## Coupling
 
-- **parser** ([`src/model/parse.ts`](../../src/model/parse.ts) `parseModels`, [`src/model/layout-fingerprint.ts`](../../src/model/layout-fingerprint.ts) `layoutFingerprint`, [`src/model/change-store.ts`](../../src/model/change-store.ts) `approve`, `baselinePath`, `buildReview`, `ensureBaseline`) is imported for `/api/model`, `/api/approve`, and both `/api/flow` branches. A shape change to `Model` or `ParseResult` forces a matching change in the JSON contracts here and in the frontend that consumes them. `change-store.ts` feeds `diff`, the `/api/approve` body, and the baseline file the stat poll watches; a change to the baseline location or the `{ items, notes }` return shape breaks the poll and the response.
+- **parser** ([`src/model/parse.ts`](../../src/model/parse.ts) `parseModels`, [`src/model/layout-fingerprint.ts`](../../src/model/layout-fingerprint.ts) `layoutFingerprint`, [`src/model/change-store.ts`](../../src/model/change-store.ts) `approveAll`, `approveTargets`, `ApproveError`, `parseApproveTargets`, `createFeedback`, `parseFeedbackInput`, `removeFeedback`, `isFeedbackId`, `FeedbackInputError`, `baselinePath`, `buildReview`, `ensureBaseline`) is imported for `/api/model`, `/api/approve`, `/api/feedback`, and both `/api/flow` branches. A shape change to `Model` or `ParseResult` forces a matching change in the JSON contracts here and in the frontend that consumes them. `change-store.ts` feeds `diff`, the `/api/approve` body, and the baseline file the stat poll watches; a change to the baseline location or the `{ items, notes }` return shape (`approveAll` adds `skipped`) breaks the poll and the response.
 - **validate** ([`src/model/validate.ts`](../../src/model/validate.ts) `validateModel`) feeds `validation` on `/api/model`; a change to `ValidationResult` forces a matching change in the JSON contract.
 - **flows** ([`src/flows/flow-parse.ts`](../../src/flows/flow-parse.ts) `parseFlows`, [`src/flows/flow-validate.ts`](../../src/flows/flow-validate.ts) `validateFlows`, [`src/flows/flow-fingerprint.ts`](../../src/flows/flow-fingerprint.ts) `buildFlowLayoutKeys`) drives `/api/flow`'s populated branch. `FlowModel.clusters` (from [`src/flows/flow-clusters.ts`](../../src/flows/flow-clusters.ts)) travels through the endpoint as `clusters`; a change to `FlowModel`'s shape forces a matching change here. `model._meta?.flowRules`, populated from `flow_rules:` in `ignatius.yml` by the parser, is passed into `validateFlows` as its config argument.
 - **generators** ([`src/generators/export-model.ts`](../../src/generators/export-model.ts) `exportModel`, [`src/generators/embedded-bundle.ts`](../../src/generators/embedded-bundle.ts) `loadEmbeddedBundle`, `mermaidJsPath`, and the `ViewState` type from `src/generators/app`) back `/api/export` and `/static/mermaid.js`; a change to `ViewState` or the `exportModel` return shape `{ html, model }` breaks the endpoint. [`src/router/agents.ts`](../../src/router/agents.ts) `slugify` names the download and [`src/flows/flow-markdown.ts`](../../src/flows/flow-markdown.ts) `isRecord` types the body check. Design: [`docs/design/viewer-qol.md`](../design/viewer-qol.md).

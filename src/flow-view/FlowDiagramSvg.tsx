@@ -38,7 +38,8 @@ import type { FlowDiagram, FlowEdge as FlowEdgeModel } from '../flows/flow-parse
 import type { NodePos, FlowElementData, StackNodeData, StackMember, StackRow, BuildFlowDataOpts, FlowStoreKind } from './flow-layout';
 import type { PositionMap } from '../app/views/graph/layout-store';
 import { animationsAllowed, createHoverIntent } from '../app/logic/motion';
-import { GLOW_BLUR, GLOW_SPREAD, type ChangeMark } from '../app/logic/change-marks';
+import { addMark, GLOW_BLUR, GLOW_SPREAD, type ChangeMark } from '../app/logic/change-marks';
+import { dataflowName } from '../flows/dataflow-name';
 import type { FlowKindEntry, FlowKindKey } from '../theme/theme-defaults';
 
 // ── Visual palettes — theme-aware ─────────────────────────────────────────────
@@ -1027,10 +1028,28 @@ function StackNode({
 // chips render as two separate layers (all paths under the nodes, all chips
 // above everything) so a line never draws over another edge's label.
 
+/** The marks a drawn arrow can carry; removed arrows are not drawn. */
+const CHANGE_MARKS: ChangeMark[] = [
+  { change: 'added', unexplained: false },
+  { change: 'added', unexplained: true },
+  { change: 'changed', unexplained: false },
+  { change: 'changed', unexplained: true },
+];
+
+function changeMarkerId(mark: ChangeMark): string {
+  return `arrow-${mark.change}${mark.unexplained ? '-unexplained' : ''}`;
+}
+
+function changeLineClass(base: string, change: ChangeMark): string {
+  return `${base} ${base}--${change.change}${change.unexplained ? ` ${base}--unexplained` : ''}`;
+}
+
 function EdgePath({
-  d, label, hasHiddenLabel, opacity, highlighted, animate, c, onHoverChange,
+  d, label, hasHiddenLabel, opacity, highlighted, animate, c, onHoverChange, change,
 }: {
   d: string;
+  /** Set when an arrow this edge draws changed since the last approval. */
+  change?: ChangeMark;
   label: string;
   /** When true, the label is too long for an inline chip — it is on-demand only. */
   hasHiddenLabel: boolean;
@@ -1051,6 +1070,8 @@ function EdgePath({
       // reachable via the DOM for on-demand hover/click disclosure.
       data-contract={label || undefined}
       data-contract-type={hasHiddenLabel ? 'hidden' : 'inline'}
+      data-change={change?.change}
+      data-unexplained={change?.unexplained ? 'true' : undefined}
     >
       {/* Background-coloured casing drawn under the line. Edge groups render in
           order, so where a later edge crosses an earlier one this halo masks the
@@ -1061,11 +1082,14 @@ function EdgePath({
         strokeWidth={(highlighted ? EDGE_SW + 1 : EDGE_SW) + 6}
         strokeLinecap="round"
       />
+      {/* A changed line pulses from its own color (`color`, read as currentColor) to the change color; see .flow-edge-line. */}
       <path
         d={d} fill="none"
         stroke={highlighted ? EDGE_HIGHLIGHT : c.edge}
+        color={c.edge}
+        className={change && !highlighted ? changeLineClass('flow-edge-line', change) : undefined}
         strokeWidth={highlighted ? EDGE_SW + 1 : EDGE_SW}
-        markerEnd={highlighted ? 'url(#arrowHi)' : 'url(#arrow)'}
+        markerEnd={highlighted ? 'url(#arrowHi)' : change ? `url(#${changeMarkerId(change)})` : 'url(#arrow)'}
       />
       {/* Transparent wide stroke so the thin line is easy to hover. */}
       <path d={d} fill="none" stroke="transparent" strokeWidth={12} style={{ pointerEvents: 'stroke' }} />
@@ -1084,10 +1108,12 @@ export function chipDims(lines: string[]): { w: number; h: number } {
 /** A data-flow label, one column per line, centred on `pos`. Draggable: it
  *  slides along its edge path via `onPointerDown`. Hovering it focuses its edge. */
 function EdgeChip({
-  pos, lines, opacity, animate, c, onPointerDown, onHoverChange,
+  pos, lines, change, opacity, animate, c, onPointerDown, onHoverChange,
 }: {
   pos: NodePos;
   lines: string[];
+  /** The edge's change; the chip border pulses with the line. */
+  change?: ChangeMark;
   opacity: number;
   animate: boolean;
   c: FlowPalette;
@@ -1109,7 +1135,8 @@ function EdgeChip({
       <rect
         x={pos.x - chipW / 2} y={topY}
         width={chipW} height={chipH} rx={CHIP_RX}
-        fill={c.chipBg} stroke={c.border}
+        fill={c.chipBg} stroke={c.border} color={c.border}
+        className={change ? changeLineClass('flow-chip-box', change) : undefined}
       />
       {lines.map((line, i) => (
         <text
@@ -1235,6 +1262,8 @@ export type FlowDiagramSvgProps = {
   searchTokens?: ReadonlySet<string> | null;
   /** Change-review marks keyed by base token. null = no highlights. */
   changeMarks?: ReadonlyMap<string, ChangeMark> | null;
+  /** Change-review marks keyed by data flow name (`<from> -> <to>`). null = no highlights. */
+  edgeChangeMarks?: ReadonlyMap<string, ChangeMark> | null;
 };
 
 export function FlowDiagramSvg({
@@ -1257,6 +1286,7 @@ export function FlowDiagramSvg({
   onRegisterZoomControl,
   searchTokens = null,
   changeMarks = null,
+  edgeChangeMarks = null,
 }: FlowDiagramSvgProps) {
   // Select palette based on current theme.
   const c = themeMode === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
@@ -1360,6 +1390,13 @@ export function FlowDiagramSvg({
     setEdgeTooltip(kind === 'edge' ? { edgeId: id, ...pointerRef.current } : null);
   }), []);
   useEffect(() => () => hoverIntent.cancel(), [hoverIntent]);
+
+  /** The authored arrows a drawn edge carries: a stack edge's members, else the one diagram edge its id indexes. */
+  const flowEdgesOf = (edge: { id: string; memberEdges?: FlowEdgeModel[] }): FlowEdgeModel[] =>
+    edge.memberEdges
+      ?? (edge.id.startsWith('flow-edge-')
+        ? [diagram.edges[Number(edge.id.slice('flow-edge-'.length))]].filter((r): r is FlowEdgeModel => r !== undefined)
+        : []);
 
   const onEdgeHoverChange = (edgeId: string) => (entering: boolean, clientX?: number, clientY?: number) => {
     const key = `edge:${edgeId}`;
@@ -1701,10 +1738,7 @@ export function FlowDiagramSvg({
       } else if (onOpenContract) {
         const flowEdge = edges.find(x => x.id === edgeId);
         if (flowEdge && flowEdge.dataLines.length > 0) {
-          const memberEdges = flowEdge.memberEdges
-            ?? (edgeId.startsWith('flow-edge-')
-              ? [diagram.edges[Number(edgeId.slice('flow-edge-'.length))]].filter((r): r is FlowEdgeModel => r !== undefined)
-              : []);
+          const memberEdges = flowEdgesOf(flowEdge);
           if (memberEdges.length > 0) {
             // The dialog replaces the tooltip — clear it so it doesn't stay
             // mounted (and stale) over the modal.
@@ -1907,6 +1941,17 @@ export function FlowDiagramSvg({
     sourceLabel: string;
     /** Human-readable target node label for the tooltip header. */
     targetLabel: string;
+    /** The combined mark of the arrows this edge draws. */
+    change?: ChangeMark;
+  };
+  const edgeChangeOf = (memberEdges: FlowEdgeModel[]): ChangeMark | undefined => {
+    if (!edgeChangeMarks) return undefined;
+    const merged = new Map<string, ChangeMark>();
+    for (const member of memberEdges) {
+      const mark = edgeChangeMarks.get(dataflowName(member));
+      if (mark) addMark(merged, '', mark.change, mark.unexplained);
+    }
+    return merged.get('');
   };
   const edgeRenders: EdgeRender[] = edges.flatMap(edge => {
     const fromNode = nodeById.get(edge.source);
@@ -1974,7 +2019,8 @@ export function FlowDiagramSvg({
       ? memberTooltipLines(edge.memberEdges, storeDisplayNameById)
       : edge.dataLines;
 
-    return [{ id: edge.id, source: edge.source, d: pointsToD(points), points, label: edge.label, chip, lines, hasHiddenLabel, dataLines: edge.dataLines, tooltipLines, sourceLabel, targetLabel }];
+    const change = edgeChangeOf(flowEdgesOf(edge));
+    return [{ id: edge.id, source: edge.source, d: pointsToD(points), points, label: edge.label, chip, lines, hasHiddenLabel, dataLines: edge.dataLines, tooltipLines, sourceLabel, targetLabel, change }];
   });
 
   // Sibling duplicates at one stack outlet collapse to a single visible
@@ -2082,6 +2128,13 @@ export function FlowDiagramSvg({
           orient="auto" markerUnits="userSpaceOnUse">
           <path d="M0,0 L8,3.5 L0,7 Z" fill={c.edge} />
         </marker>
+        {/* One head per change kind, colored and pulsed by CSS like its line; Safari does not support fill="context-stroke". */}
+        {CHANGE_MARKS.map(mark => (
+          <marker key={changeMarkerId(mark)} id={changeMarkerId(mark)} markerWidth={10} markerHeight={10} refX={7.5} refY={3.5}
+            orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M0,0 L8,3.5 L0,7 Z" color={c.edge} className={changeLineClass('flow-edge-head', mark)} />
+          </marker>
+        ))}
         <marker id="arrowHi" markerWidth={10} markerHeight={10} refX={7.5} refY={3.5}
           orient="auto" markerUnits="userSpaceOnUse">
           <path d="M0,0 L8,3.5 L0,7 Z" fill={EDGE_HIGHLIGHT} />
@@ -2109,6 +2162,7 @@ export function FlowDiagramSvg({
             animate={animate}
             c={c}
             onHoverChange={onEdgeHoverChange(e.id)}
+            change={e.change}
           />
         ))}
 
@@ -2251,6 +2305,7 @@ export function FlowDiagramSvg({
                 key={e.id}
                 pos={e.chip}
                 lines={e.lines}
+                change={e.change}
                 opacity={edgeOpacity(e.id)}
                 animate={animate}
                 c={c}

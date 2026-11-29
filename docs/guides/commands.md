@@ -1,7 +1,7 @@
 # Commands
 
 
-ignatius has seven subcommands. The five model commands read the same folder format. Two utility commands report and update the installed binary.
+ignatius has eight subcommands. The six model commands read the same folder format. Two utility commands report and update the installed binary.
 
 | Subcommand | What it does |
 |---|---|
@@ -9,7 +9,8 @@ ignatius has seven subcommands. The five model commands read the same folder for
 | `export` | Writes a self-contained model file (graph, dictionary, and flows) as one HTML file |
 | `validate` | Checks the model and reports findings without writing any output |
 | `index` | Writes a navigable router file into every organizing folder |
-| `approve` | Accepts the current model as the change-review baseline and deletes the change notes |
+| `approve` | Accepts the current model, or chosen entities and flow nodes, as the change-review baseline and deletes the notes it resolves |
+| `feedback` | Lists the open comments and rejections left in the viewer |
 | `version` | Prints the installed version |
 | `update` | Checks for a newer release and installs it |
 
@@ -140,11 +141,17 @@ It prints each finding to stderr in the same format as `export` and writes a one
 ## approve
 
 
-Accepts the current model as the baseline that `serve` diffs against, and deletes every file in `.ignatius/changes/`.
+Accepts the current model as the baseline that `serve` diffs against, and deletes the change notes it resolves. With no target flag and nothing rejected, it accepts everything and deletes every file in `.ignatius/changes/`.
 
 ```bash
-ignatius approve [path] [--model <key>]
+ignatius approve [path] [--model <key>] [--entity <id>]... [--node <diagram>/<node>]... [--dataflow "<diagram>/<from> -> <to>"]...
 ```
+
+| Flag | Meaning |
+|------|---------|
+| `--entity <id>` | Approve only this entity and everything that touches it, relationships included. Repeatable. |
+| `--node <diagram>/<node>` | Approve only this process, external, or store in that diagram, not its arrows. Repeatable. The diagram is its folder name under `flows/`. |
+| `--dataflow "<diagram>/<from> -> <to>"` | Approve only the arrows from `<from>` to `<to>` in that diagram. Repeatable. Quote it: `->` and the spaces are part of the name. |
 
 It resolves the model with the same discovery rules as the other model commands, then prints what it accepted and exits `0`:
 
@@ -152,7 +159,28 @@ It resolves the model with the same discovery rules as the other model commands,
 Approved 3 change(s), cleared 1 note(s).
 ```
 
+With no flag it skips any entity, node, or diagram with an open rejection, and removed diagrams above a rejected sub-diagram, and prints `Skipped: <targets>`. With a flag it approves exactly what you named. When it cannot approve a target without accepting something else, or a target is unknown, it prints `Error: <reason>`, writes nothing, and exits `1`.
+
 A model with no baseline yet gets one, and reports `0` changes. The Approve button in the `serve` Changes panel does the same thing. See [Change review](change-review.md).
+
+
+## feedback
+
+
+Lists the comments and rejections left in the `serve` viewer and not yet resolved. The [modeling skill](modeling-skill.md) runs it before its first write to an existing model.
+
+```bash
+ignatius feedback [path] [--model <key>] [--json]
+```
+
+It resolves the model like the other model commands and writes nothing. Rejections come first, then comments, each oldest first, as one line followed by the text indented four spaces:
+
+```
+c3f9a0c1  reject  Invoice  2026-11-26T14:02:11.000Z
+    Totals must stay on the statement; keep line_total out of Invoice.
+```
+
+The target reads `Entity`, `Entity.column`, `Entity examples`, `diagram`, `diagram/node`, or `diagram/<from> -> <to>` for an arrow. `--json` prints the same items as a JSON array with `id`, `kind`, `target`, `created`, `body`, `bodyHtml`, and `addressedBy`. With nothing open it prints `No open feedback.` and exits `0`. A file that does not parse is named on stderr. Only the viewer's **Resolve** button removes feedback. See [Change review](change-review.md#reject-and-comment).
 
 
 ## version

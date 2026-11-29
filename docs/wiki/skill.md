@@ -75,22 +75,28 @@ A second, separate gate covers router staleness: `ignatius validate --index <mod
 
 ### Change notes
 
-**A session that edits an existing model first makes sure a baseline exists, then ends with one change note; the skill never approves its own edits.**
+**A session that edits an existing model first makes sure a baseline exists and reads the reviewer's open feedback, then ends with one change note; the skill never approves its own edits.**
 
 ```mermaid
 flowchart TD
     A["first write to an<br/>existing model"] --> B{"valid .ignatius/<br/>baseline.json?"}
-    B -->|yes| E["edit files"]
+    B -->|yes| F
     B -->|no| C{"files in<br/>.ignatius/changes/?"}
     C -->|no| D["ignatius approve<br/>model-root records<br/>untouched files"]
-    D --> E
+    D --> F
+    F["ignatius feedback<br/>before first write"] --> E
     C -->|yes| S["stop: user approves,<br/>or restores<br/>baseline.json"]
     E --> V["verification loop<br/>is clean"]
     V --> N["write .ignatius/<br/>changes/slug.md"]
-    N --> U["user reviews in<br/>ignatius serve, then<br/>runs ignatius approve"]
+    N --> U["skill gives the running<br/>ignatius serve URL; user<br/>approves, rejects, or comments"]
+    U -.->|"next session,<br/>feedback files"| A
 ```
 
-`references/change-notes.md` defines the note: frontmatter `title:` (required), `entities:` (entity id to changed columns) and `flows:` (diagram id to changed node ids), both optional and `[]` when only the entity or diagram itself changed; the body tells the reviewer why. A valid baseline is JSON with `version: 1`, a `model` object, and a `flows` array. The note must name exactly what the session changed: a change no note covers shows as unexplained in the Changes panel, and a name with no matching change shows as named but unchanged. A relationship change names the child entity (the one holding the foreign key), and a subtype member added or removed is named itself, because each re-derives that entity's `classification`. A `model` bootstrap writes no note; a session that bootstraps and keeps writing (`discover`, or `flow` with no model yet) runs `ignatius approve` once after the bootstrap files exist, so its note covers only what came after. `references/verification.md` runs the note as the last step after the self-checks, and its clean report ends with "change note written". Every model the skill creates gets a [`.gitignore`](../../.gitignore) next to `ignatius.yml` holding `.ignatius/` (`references/model-flow.md` writes it in the bootstrap).
+`references/change-notes.md` defines the note: frontmatter `title:` (required), `entities:` and `flows:` (optional), and `addresses:` (optional feedback ids). Each entity or diagram takes the mapping form (`why` plus a reason per column and for the entity's `examples`, or per node and per arrow under `dataflows`), a string reason, or the old list of names; the skill writes a targeted reason per changed column and node, and the body carries session-wide context.
+
+Before its first write to an existing model, after the baseline check, the skill runs `ignatius feedback <model-root>`, handles rejections first and then comments, and lists the ids it handled under `addresses:`. It never creates, edits, or deletes a file in `.ignatius/feedback/` (the user's Resolve button does that) and never runs `approve`, including for work it reworked after a rejection.
+
+Hand-off is `ignatius serve`: the skill reuses a running one or starts one in the background and gives the URL, so the user has the Approve, Reject, and Comment buttons. It runs `ignatius export` only when the user asks for an HTML file by name, and writes the note first, because an export made earlier shows every change as unexplained. A valid baseline is JSON with `version: 1`, a `model` object, and a `flows` array. The note must name exactly what the session changed: a change no note covers shows as unexplained in the Changes panel, and a name with no matching change shows as named but unchanged. A relationship change names the child entity (the one holding the foreign key), and a subtype member added or removed is named itself, because each re-derives that entity's `classification`. A `model` bootstrap writes no note; a session that bootstraps and keeps writing (`discover`, or `flow` with no model yet) runs `ignatius approve` once after the bootstrap files exist, so its note covers only what came after. `references/verification.md` runs the note as the last step after the self-checks, and its clean report ends with "change note written". Every model the skill creates gets a [`.gitignore`](../../.gitignore) next to `ignatius.yml` holding `.ignatius/` (`references/model-flow.md` writes it in the bootstrap).
 
 ## Where it lives
 
@@ -107,7 +113,7 @@ flowchart TD
 | [`skills/ignatius-modeling/references/conventions.md`](../../skills/ignatius-modeling/references/conventions.md) | Reserved `index_file` basename, column types, classification/cardinality derivation tables |
 | [`skills/ignatius-modeling/references/templates.md`](../../skills/ignatius-modeling/references/templates.md) | Entity, group, and `ignatius.yml` templates |
 | [`skills/ignatius-modeling/references/verification.md`](../../skills/ignatius-modeling/references/verification.md) | The `ignatius validate` loop, the rule-reference tables, self-check steps, and the closing change-note step |
-| [`skills/ignatius-modeling/references/change-notes.md`](../../skills/ignatius-modeling/references/change-notes.md) | When to write a change note, the baseline check before the first write, the note format and name table, the coverage table, the Changes-panel flags, and the model [`.gitignore`](../../.gitignore) |
+| [`skills/ignatius-modeling/references/change-notes.md`](../../skills/ignatius-modeling/references/change-notes.md) | When to write a change note, the baseline check and feedback pickup before the first write, the note format (three value forms, `addresses:`) and name table, the coverage table, the Changes-panel flags, and the model [`.gitignore`](../../.gitignore) |
 
 ## Constraints
 
@@ -121,6 +127,8 @@ flowchart TD
 | A `cluster:<slug>` entry's `data:` map keys a member the cluster file's `entities:` doesn't list, is empty, or the slug names no `clusters/<slug>.md` file | `flow.cluster_member_unknown` / `flow.cluster_no_members` / `flow.unknown_cluster` respectively (Step F4a); the first and third are Class B (block a clean exit), the second is Class A |
 | An `inputs:`/`outputs:` entry carries no `label:` | Not a validator finding at all — the diagram falls back to the raw column-list chip; only the flow self-check in `references/verification.md` catches it (Step F5) |
 | `.ignatius/baseline.json` is absent or invalid and `.ignatius/changes/` holds files | The skill stops before writing: `ignatius approve` would delete notes the user has not read. The user approves after reading them or restores the baseline |
+| The skill hands the user an exported HTML file unprompted | Never done: the file has no Approve, Reject, or Comment buttons and goes stale on the next edit |
+| The skill deletes or edits a feedback file, or runs `approve` after reworking a rejection | Never done: resolving feedback and accepting the rework are the user's acts |
 | The skill edits files, then runs `ignatius approve` | Never done: approving after editing accepts the skill's own edits, which is the user's act, and the Changes panel would show nothing to review |
 | A relationship change is noted under the parent only, or a subtype cluster change under the basetype only | The child entity (relationship) or the member (subtype) shows as unexplained, since the change re-derives its `classification` |
 | The skill edits or deletes `baseline.json`, or another session's note, or writes other files into `.ignatius/` | Forbidden by `references/change-notes.md` "What not to touch" |
@@ -134,4 +142,4 @@ flowchart TD
 - `references/model-flow.md` Step M4's theme key/default table (`background`, `surface`, `border`, `text`, `textMuted`, `edgeIdentifying`, `edgeReferential`, plus `spacing.nodeSep`) is copied verbatim from [`src/theme/theme-defaults.ts`](../../src/theme/theme-defaults.ts)'s `defaultTheme` (theme domain); a change to those defaults must be mirrored here.
 - The skill has no independent verification logic of its own: every write is checked exclusively by shelling out to `ignatius validate`, which runs the same `validateModel` logic ([`src/model/validate.ts`](../../src/model/validate.ts)) the test suite exercises directly (CLI/validate domains). `references/verification.md` flags one exception the CLI cannot catch (`entity.example_unknown_column`, live-server-only), coupling the skill's own self-check step to the frontend/server domain's in-app rule surface.
 - `references/dfd-authoring.md` and `references/flow-templates.md` share the DFD frontmatter shape (`inputs:`/`outputs:`/`examples:` endpoint tokens `db:`/`ext:`/`<kind>:`/`cluster:`, the per-entry `label:`, and the `cluster:` entry's entity-to-columns `data:` map) with the flows domain's own parser; a token-set or frontmatter-key change there must be mirrored in both skill files.
-- `references/change-notes.md` restates the change-review contract owned by [`docs/spec/model-change-review.md`](../spec/model-change-review.md) (docs domain): the `.ignatius/` layout, the note frontmatter, the coverage rules, and the `ignatius approve` semantics (CLI and server domains). A change to the note format, the coverage table, or the baseline's JSON shape there must be mirrored in this reference; the user-facing side is [`docs/guides/change-review.md`](../guides/change-review.md) and the Change notes section of [`docs/guides/modeling-skill.md`](../guides/modeling-skill.md).
+- `references/change-notes.md` restates the change-review contract owned by [`docs/spec/model-change-review.md`](../spec/model-change-review.md) (docs domain): the `.ignatius/` layout, the note frontmatter, the coverage rules, and the `ignatius approve` semantics (CLI and server domains). A change to the note format, the coverage table, or the baseline's JSON shape there must be mirrored in this reference; the user-facing side is [`docs/guides/change-review.md`](../guides/change-review.md) and the Change notes section of [`docs/guides/modeling-skill.md`](../guides/modeling-skill.md). The `ignatius feedback` output format and the `.ignatius/feedback/` rules it relies on are owned by the same spec (SC18, SC19).

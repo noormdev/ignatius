@@ -134,7 +134,14 @@ export function useModelData(opts?: UseModelDataOptions): {
       setDiff(payload.diff);
     }
 
+    // Review writes (approve, feedback, change notes) also fire model-changed, and a new flowDiagrams array
+    // rebuilds the flow renderer, closing any open dialog; an identical payload leaves it alone.
+    let lastFlowPayload = '';
+
     function applyFlowPayload(payload: FlowApiPayload) {
+      const serialized = JSON.stringify(payload);
+      if (serialized === lastFlowPayload) return;
+      lastFlowPayload = serialized;
       const { diagrams, flowLayoutKeys, entityModel, validation, clusters } = payload;
       if (diagrams && diagrams.length > 0) {
         window.__FLOW_MODEL__ = diagrams;

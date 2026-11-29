@@ -1857,6 +1857,7 @@ button.flow-crumb__label:hover {
 /* Changes panel (docs/spec/model-change-review.md) */
 /* Fallbacks until applyThemeCssVars sets CHANGE_COLORS for the active theme. */
 :root {
+  --comment-text: #22d3ee;
   --change-added: #00e050;
   --change-changed: #ffc400;
   --change-unexplained: #ff3b3b;
@@ -1868,6 +1869,7 @@ button.flow-crumb__label:hover {
 }
 
 .theme-light {
+  --comment-text: #0e7490;
   --change-added: #16a34a;
   --change-changed: #ca8a04;
   --change-unexplained: #e11d1d;
@@ -2018,21 +2020,9 @@ button.changes-panel-item:hover {
   font-weight: 600;
 }
 
-.changes-panel-removed-icon::before {
-  content: '✕';
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.15em;
-  height: 1.15em;
+.changes-panel-item .change-icon--removed {
   margin-right: 5px;
-  border-radius: 50%;
-  background: var(--change-removed);
-  color: #fff;
-  font-size: 0.8em;
-  font-weight: 700;
-  line-height: 1;
-  vertical-align: -0.1em;
+  vertical-align: -0.15em;
 }
 
 .changes-panel-text {
@@ -2043,14 +2033,61 @@ button.changes-panel-item:hover {
 
 /* Change markers in the Dictionary, entity modal, and Flow views */
 .change-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  border: none;
   font-size: 0.72rem;
-  font-weight: 600;
-  padding: 0.1em 0.55em;
-  border: 1.5px solid currentColor;
-  border-radius: 4px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Squares for what happened (added, changed, removed); circles for the review state (rejected, no note). */
+.change-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.change-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.change-tag .change-icon svg,
+.feedback-count .change-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.change-icon--added {
+  color: var(--change-added-text);
+}
+
+.change-icon--changed {
+  color: var(--change-changed-text);
+}
+
+.change-icon--removed,
+.change-icon--rejected {
+  color: var(--change-removed-text);
+}
+
+.change-icon--unexplained {
+  color: var(--change-unexplained-text);
+}
+
+.change-caret {
+  font-size: 0.8em;
+  color: var(--color-text-muted);
 }
 
 .change-badge--added {
@@ -2065,9 +2102,6 @@ button.changes-panel-item:hover {
   color: var(--change-removed-text);
 }
 
-.change-badge--unexplained {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--change-unexplained) 35%, transparent);
-}
 
 /* Process dialog header and Dictionary process section: the diagram it is drawn in, and its own sub-DFD. */
 .open-diagram-links {
@@ -2183,11 +2217,12 @@ button.changes-panel-item:hover {
 }
 
 .change-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   margin-left: 6px;
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  vertical-align: middle;
   color: var(--change-row-color);
 }
 
@@ -2235,6 +2270,67 @@ button.changes-panel-item:hover {
 
 .flow-glow-unexplained {
   fill: var(--change-unexplained);
+}
+
+/* A changed arrow's line, head, and label border shift between their own color (currentColor) and the change color on
+   the node glow's cycle; an unexplained one swaps between the change color and red. Steady without motion. */
+:is(.flow-edge-line, .flow-edge-head, .flow-chip-box)[class*="--added"] {
+  --line-kind: var(--change-added);
+}
+
+:is(.flow-edge-line, .flow-edge-head, .flow-chip-box)[class*="--changed"] {
+  --line-kind: var(--change-changed);
+}
+
+.flow-edge-line,
+.flow-chip-box {
+  stroke: var(--line-kind);
+}
+
+.flow-edge-head {
+  fill: var(--line-kind);
+}
+
+.flow-chip-box--unexplained {
+  stroke: var(--change-unexplained);
+}
+
+@keyframes flow-line-pulse {
+  from { stroke: currentColor; }
+  to { stroke: var(--line-kind); }
+}
+
+@keyframes flow-line-swap {
+  0%, 100% { stroke: var(--line-kind); }
+  50% { stroke: var(--change-unexplained); }
+}
+
+@keyframes flow-head-pulse {
+  from { fill: currentColor; }
+  to { fill: var(--line-kind); }
+}
+
+@keyframes flow-head-swap {
+  0%, 100% { fill: var(--line-kind); }
+  50% { fill: var(--change-unexplained); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-ignatius="flow-svg"]:not([data-motion="off"]) :is(.flow-edge-line, .flow-chip-box) {
+    animation: flow-line-pulse 0.9s ease-in-out infinite alternate;
+  }
+
+  [data-ignatius="flow-svg"]:not([data-motion="off"]) :is(.flow-edge-line--unexplained, .flow-chip-box--unexplained) {
+    animation: flow-line-swap 3.6s ease-in-out infinite;
+  }
+
+  [data-ignatius="flow-svg"]:not([data-motion="off"]) .flow-edge-head {
+    animation: flow-head-pulse 0.9s ease-in-out infinite alternate;
+  }
+
+  [data-ignatius="flow-svg"]:not([data-motion="off"]) .flow-edge-head--unexplained {
+    animation: flow-head-swap 3.6s ease-in-out infinite;
+  }
 }
 
 .flow-glow rect {
@@ -4625,4 +4721,367 @@ a.dict-link-missing:hover {
   color: var(--color-text-muted);
   padding: 1px 0;
   white-space: normal;
+}
+
+/* Change review: feedback, reasons, and write buttons */
+.review-btn {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-btn:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+}
+
+.review-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.review-btn--primary {
+  background: var(--change-added-text);
+  border-color: var(--change-added-text);
+  color: var(--color-background);
+}
+
+.review-btn--primary:hover:not(:disabled) {
+  background: var(--change-added-text);
+  filter: brightness(1.1);
+}
+
+.review-btn--danger {
+  border-color: var(--change-removed);
+  color: var(--change-removed-text);
+}
+
+.review-btn--small {
+  padding: 1px 7px;
+  font-size: 11px;
+}
+
+.review-error {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: var(--color-error-bg);
+  color: var(--color-error-fg);
+}
+
+.review-composer {
+  margin-top: 10px;
+}
+
+.review-composer textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.review-composer-actions,
+.change-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.change-popover-item {
+  margin-bottom: 8px;
+}
+
+.change-popover-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.change-popover-item-head time,
+.changes-panel-item-meta time,
+.feedback-entry-head time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.change-popover-reason {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.change-popover-reason-note {
+  font-style: italic;
+}
+
+.change-popover-rejected {
+  margin: 0 0 10px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--change-removed);
+  background: color-mix(in srgb, var(--change-removed) 12%, transparent);
+  font-size: 12px;
+}
+
+.change-popover-rejected .md {
+  margin-top: 2px;
+}
+
+.change-popover-fullnote > summary {
+  cursor: pointer;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.change-tag--button {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.col-comment {
+  margin-left: 6px;
+}
+
+.col-comment:not(:has(.comment-button--has)) {
+  opacity: 0;
+}
+
+tr:hover .col-comment,
+.col-comment:focus-within {
+  opacity: 1;
+}
+
+.arrow-review,
+.member-review,
+.examples-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arrow-review,
+.member-review {
+  margin-left: 8px;
+}
+
+.arrow-was {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.examples-review {
+  margin-left: 8px;
+  vertical-align: middle;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.comment-button,
+.review-btn--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.comment-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.comment-button--has {
+  color: var(--comment-text);
+}
+
+.feedback-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.feedback-count--reject {
+  color: var(--change-removed-text);
+}
+
+.feedback-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.feedback-entry {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.feedback-entry--reject {
+  border-left-color: var(--change-removed);
+}
+
+.feedback-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback-entry-head time {
+  margin-left: auto;
+}
+
+.feedback-entry-body {
+  margin: 4px 0;
+}
+
+.feedback-entry-addressed {
+  margin: 2px 0 4px;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--change-added-text);
+}
+
+.feedback-chip {
+  display: inline-flex;
+}
+
+.feedback-chip .comment-icon,
+.feedback-chip .change-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.feedback-chip,
+.changes-panel-chip {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.feedback-chip--comment {
+  color: var(--comment-text);
+}
+
+.feedback-entry--comment {
+  border-left-color: var(--comment-text);
+}
+
+.feedback-chip--reject,
+.changes-panel-chip--rejected {
+  color: var(--change-removed-text);
+}
+
+.changes-panel-chip {
+  margin-left: 6px;
+}
+
+.feedback-target {
+  min-width: 0;
+  overflow: hidden;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-link);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feedback-target:hover {
+  text-decoration: underline;
+}
+
+.changes-panel-sort {
+  display: flex;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.changes-panel-sort button {
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 2px 10px;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.changes-panel-sort button[aria-pressed="true"] {
+  background: var(--color-surface-alt);
+  border-color: var(--color-text-muted);
+  color: var(--color-text);
+}
+
+.changes-panel-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.changes-panel-row > .changes-panel-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.changes-panel-row > .review-btn {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.changes-panel-item-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 1px;
+}
+
+.changes-panel-reason {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-composer-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+}
+
+.review-composer-label textarea {
+  margin-top: 3px;
+  font-weight: normal;
+  letter-spacing: normal;
 }

@@ -21,6 +21,7 @@ export function GridCard({
   onMouseLeave,
   onClick,
   change,
+  rejected,
 }: {
   node: ModelNode;
   groupColor: string | undefined;
@@ -31,6 +32,8 @@ export function GridCard({
   onMouseLeave: (id: string) => void;
   onClick: (id: string) => void;
   change?: ChangeMark;
+  /** Whether a rejection holds the entity's changes. */
+  rejected?: boolean;
 }) {
   const pkCols = node.pk ?? [];
   const colCount = Object.keys(node.columns).length;
@@ -75,7 +78,7 @@ export function GridCard({
       </div>
       <div className="dict-grid-card-badge">
         <ClassificationBadge cls={node.classification} />
-        <ChangeBadge mark={change} />
+        <ChangeBadge mark={change} rejected={rejected} />
       </div>
       {pkCols.length > 0 && (
         <div className="dict-grid-card-pk">
