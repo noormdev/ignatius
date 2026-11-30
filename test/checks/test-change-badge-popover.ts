@@ -78,7 +78,7 @@ try {
   await badge.waitFor({ timeout: 15_000 });
   await badge.click();
   await popover.waitFor({ timeout: 5_000 });
-  const explained = await popover.innerText();
+  const explained = await popover.textContent() ?? '';
   assert(explained.includes('Person.nickname') && explained.includes('Give people a nickname') && explained.includes('Support staff greet customers by nickname.'),
     'a noted change lists the column and the note that explains it');
   await page.screenshot({ path: join(SHOTS, 'explained.png') });
