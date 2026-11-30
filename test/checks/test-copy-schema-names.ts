@@ -88,6 +88,9 @@ try {
     const icon = (await dictTable.boundingBox())!;
     assert.ok(icon.x + icon.width <= heading.x, 'copy button sits to the left of the heading');
 
+    await hoverName(dictColumn);
+    await assertUnclipped(dictColumn);
+
     if (shots) {
       mkdirSync(shots, { recursive: true });
       await section.evaluate(el => el.scrollIntoView({ block: 'start' }));

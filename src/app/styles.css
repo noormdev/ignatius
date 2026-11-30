@@ -733,7 +733,7 @@ label.settings-item:hover {
 }
 
 /* Widen the scrollport left by one button width without moving the labels. */
-.table-scroll:has(.schema-copy) {
+:is(.table-scroll, .dict-table-wrap):has(.schema-copy) {
   margin-inline-start: calc(-1 * var(--schema-copy-size));
   padding-inline-start: var(--schema-copy-size);
   max-width: calc(100% + var(--schema-copy-size));
