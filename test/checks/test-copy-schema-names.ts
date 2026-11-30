@@ -57,12 +57,15 @@ async function assertNoIndent(button: Locator, nameSelector: string) {
 }
 
 async function assertUnclipped(button: Locator) {
-  const visible = await button.evaluate(el => {
+  const blocked = await button.evaluate(el => {
     const { left, right, top, bottom } = el.getBoundingClientRect();
-    return [left + 2, right - 2].every(x =>
-      [top + 2, bottom - 2].every(y => document.elementFromPoint(x, y) === el));
+    return [left + 2, right - 2].flatMap(x =>
+      [top + 2, bottom - 2].map(y => {
+        const hit = document.elementFromPoint(x, y);
+        return hit === el ? null : `${Math.round(x)},${Math.round(y)} hit ${hit?.tagName}.${hit?.getAttribute('class')}`;
+      })).filter(Boolean);
   });
-  assert.ok(visible, 'all four corners of the revealed copy button are hit-testable');
+  assert.deepEqual(blocked, [], 'all four corners of the revealed copy button are hit-testable');
 }
 
 cpSync(fixture, model, { recursive: true, filter: source => source !== join(fixture, '.ignatius') });
@@ -161,6 +164,16 @@ try {
     await assertCentered(modalColumn, modalColumn.locator('../..').locator('code'));
     await copy(page, modalColumn, column);
     await title.waitFor();
+
+    const scrollTable = modalColumn.locator('xpath=ancestor::div[contains(@class,"table-scroll")][1]');
+    await scrollTable.evaluate(el => {
+      el.style.width = '240px';
+      el.scrollLeft = 24;
+    });
+    assert.equal(await scrollTable.evaluate(el => el.scrollLeft), 24, 'the attributes table is horizontally scrolled');
+    await hoverName(modalColumn);
+    await assertUnclipped(modalColumn);
+    if (shots) await page.screenshot({ path: join(shots, 'graph-table-copy-scrolled.png') });
 
     await page.goto(`${base}/#view=flow&dfd=order-to-cash&flowview=connected&collapse=stores`);
     const store = page.locator('g[data-token="db:SalesInvoice"] g[data-node-type="store"]').first();

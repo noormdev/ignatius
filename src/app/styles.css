@@ -732,10 +732,34 @@ label.settings-item:hover {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Widen the scrollport left by one button width without moving the labels. */
 .table-scroll:has(.schema-copy) {
   margin-inline-start: calc(-1 * var(--schema-copy-size));
   padding-inline-start: var(--schema-copy-size);
   max-width: calc(100% + var(--schema-copy-size));
+}
+
+/* Give the sticky button room to travel without intercepting label clicks. */
+.table-scroll :not(.graph-schema-copy, foreignObject) > .schema-copy {
+  inset-inline: calc(-1 * var(--schema-copy-size)) 0;
+  pointer-events: none;
+}
+
+/* Keep the button in the scrollport when its normal left offset scrolls out. */
+.table-scroll .schema-copy > button {
+  position: sticky;
+  inset-inline-start: 8px;
+  background: var(--color-background);
+}
+
+.table-scroll .schema-copy > button:hover,
+.table-scroll .schema-copy > button:focus-visible {
+  background: var(--color-surface-alt);
+}
+
+.table-scroll :is(:hover, [data-copy-revealed]) > .schema-copy > button,
+.table-scroll .schema-copy > button:focus-visible {
+  pointer-events: auto;
 }
 
 .modal-close {
