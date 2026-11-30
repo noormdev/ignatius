@@ -2061,8 +2061,9 @@ button.flow-crumb__label:hover {
 }
 
 .changes-panel-item {
-  display: block;
-  width: 100%;
+  position: relative;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   background: none;
   border: none;
@@ -2074,11 +2075,21 @@ button.flow-crumb__label:hover {
   font-family: inherit;
 }
 
-button.changes-panel-item {
+.review-label-action {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+}
+
+.changes-panel-item:has(.review-label-action) {
   cursor: pointer;
 }
 
-button.changes-panel-item:hover {
+.changes-panel-item:has(.review-label-action):is(:hover, :has(.review-label-action:focus-visible)) {
   background: var(--color-surface-alt);
 }
 
@@ -5114,19 +5125,14 @@ tr:hover .col-comment,
 }
 
 .feedback-target {
+  position: relative;
   min-width: 0;
-  overflow: hidden;
-  background: none;
-  border: none;
-  padding: 0;
   color: var(--color-link);
-  font: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
-.feedback-target:hover {
+.feedback-target:is(:hover, :has(.review-label-action:focus-visible)) {
   text-decoration: underline;
 }
 
@@ -5161,32 +5167,24 @@ tr:hover .col-comment,
   gap: 6px;
 }
 
-.changes-panel-row-main {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  flex: 1;
-  min-width: 0;
-}
-
-.changes-panel-row-main > .changes-panel-item {
-  flex: 1 1 130px;
-  min-width: 0;
-}
-
-.review-schema-copies {
-  display: inline-flex;
+.review-schema-name {
+  display: inline-block;
+  overflow-wrap: anywhere;
   max-width: 100%;
-  flex-wrap: wrap;
   vertical-align: middle;
 }
 
-.review-schema-copies .schema-copy {
-  margin: 0;
+.review-schema-name-end {
+  white-space: nowrap;
 }
 
-.changes-panel-row-main > .review-schema-copies {
-  margin: 2px 0 2px 8px;
+.review-schema-name-end > .schema-copy {
+  display: inline-block;
+}
+
+.review-schema-name-end .schema-copy button {
+  display: inline-grid;
+  vertical-align: middle;
 }
 
 .changes-panel-row > .review-btn {

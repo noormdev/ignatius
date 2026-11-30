@@ -124,7 +124,7 @@ try {
   await nicknameTag.scrollIntoViewIfNeeded();
   await nicknameTag.click();
   await popover.waitFor({ timeout: 5_000 });
-  const scoped = await popover.innerText();
+  const scoped = await popover.textContent() ?? '';
   assert(scoped.includes('Person.nickname') && scoped.includes('What support calls the customer.') && !scoped.includes('pronouns'),
     'a column tag opens a popover scoped to that column');
   assert(await popover.locator('[data-action="approve"], [data-action="reject"]').count() === 0, 'a column popover offers Comment, not Approve or Reject');

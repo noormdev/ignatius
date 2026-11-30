@@ -28,6 +28,26 @@ async function copy(page: Page, button: Locator, expected: string, keyboard = fa
   await page.waitForFunction(value => navigator.clipboard.readText().then(text => text === value), expected);
 }
 
+async function followsName(button: Locator, name: string, wrapped = false) {
+  const adjacent = await button.evaluate((el, { name, wrapped }) => {
+    const group = el.closest('.review-schema-name');
+    const copy = el.closest('.schema-copy');
+    if (!group || !copy) return false;
+    const range = document.createRange();
+    range.selectNodeContents(group);
+    range.setEndBefore(copy);
+    const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+    const text = rects.at(-1);
+    const first = rects[0];
+    if (!text || !first || range.toString() !== name) return false;
+    const icon = el.getBoundingClientRect();
+    return (!wrapped || text.top > first.bottom)
+      && icon.left >= text.right - 1 && icon.left - text.right < 8
+      && icon.top < text.bottom && icon.bottom > text.top;
+  }, { name, wrapped });
+  assert.ok(adjacent, `copy button appears immediately after ${name}, on the same line`);
+}
+
 cpSync(fixture, model, { recursive: true, filter: source => source !== join(fixture, '.ignatius') });
 const handle = serveCommand(model, { port });
 try {
@@ -153,6 +173,15 @@ try {
     const relationship = page.locator('[data-ignatius="changes-item"]', { hasText: 'Person → Party (party_id) — relationship changed' });
     await changeRow.waitFor();
     await relationship.waitFor();
+    for (const [row, kind, name] of [
+      [changeRow, 'table', 'Person'],
+      [changeRow, 'column', 'first_name'],
+      [relationship, 'table', 'Person'],
+      [relationship, 'table', 'Party'],
+      [relationship, 'column', 'party_id'],
+    ] as const) {
+      await followsName(row.getByRole('button', { name: `Copy ${kind} name: ${name}`, exact: true }), name);
+    }
     if (shots) await page.locator('aside.changes-panel').screenshot({ path: join(shots, 'changes-panel-copy.png') });
     const beforeReviewCopy = page.url();
     await copy(page, changeRow.getByRole('button', { name: 'Copy table name: Person', exact: true }), 'Person');
@@ -161,14 +190,38 @@ try {
     await copy(page, relationship.getByRole('button', { name: 'Copy column name: party_id', exact: true }), 'party_id');
     assert.equal(page.url(), beforeReviewCopy, 'copying a review identifier does not navigate');
     assert.equal(await page.getByRole('dialog').count(), 0, 'copying a review identifier does not open a dialog');
-    await changeRow.locator('button.changes-panel-item').click();
+    assert.ok(await changeRow.locator('time[title]').evaluate(time => {
+      const rect = time.getBoundingClientRect();
+      return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === time;
+    }), 'the row timestamp still exposes its tooltip on hover');
+    const openChangedEntity = changeRow.getByRole('button', { name: /^Person\.first_name — column changed/ });
+    await changeRow.locator('time[title]').click();
     const changedEntity = page.getByRole('dialog', { name: 'Person', exact: true });
+    await changedEntity.waitFor();
+    await page.keyboard.press('Escape');
+    await changedEntity.waitFor({ state: 'detached' });
+    assert.ok(await openChangedEntity.evaluate(el => el === document.activeElement), 'closing the dialog restores focus to the row opener');
+    await page.keyboard.press('Enter');
     await changedEntity.waitFor();
     const changedColumn = changedEntity.locator('tr', { hasText: 'first_name' }).first();
     await changedColumn.locator('.change-tag--button').click();
     const popover = page.getByRole('dialog', { name: 'Why this changed', exact: true });
+    await followsName(popover.getByRole('button', { name: 'Copy column name: first_name', exact: true }), 'first_name');
     await copy(page, popover.getByRole('button', { name: 'Copy column name: first_name', exact: true }), 'first_name');
     assert.ok(await popover.isVisible(), 'copying from a change popover keeps it open');
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await changedEntity.waitFor({ state: 'detached' });
+
+    const longColumn = 'preferred_name_as_shown_to_staff_in_the_customer_directory_and_in_customer_service_messages';
+    writeFileSync(personFile, person.replace('examples:', `  ${longColumn}:\n    type: text\nexamples:`));
+    await page.reload();
+    const longRow = page.locator('[data-ignatius="changes-item"]', { hasText: `Person.${longColumn} — column added` });
+    const longCopy = longRow.getByRole('button', { name: `Copy column name: ${longColumn}`, exact: true });
+    await longCopy.waitFor();
+    await followsName(longCopy, longColumn, true);
+    await copy(page, longCopy, longColumn);
   } finally {
     await browser.close();
   }

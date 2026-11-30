@@ -365,9 +365,9 @@ try {
   assert(Math.hypot(placement.x - lastSeen.x, placement.y - lastSeen.y) <= 300, 'the ghost returns near its last saved position', JSON.stringify({ placement, lastSeen }));
   assert(placement.overlaps.length === 0, 'the ghost does not cover a real node', JSON.stringify(placement.overlaps));
 
-  const panelText = await page.locator('.changes-panel').innerText();
-  const notesText = await page.locator('.changes-panel-note').first().innerText();
-  const unexplainedText = await page.locator('.changes-panel-section--unexplained').innerText();
+  const panelText = await page.locator('.changes-panel').textContent() ?? '';
+  const notesText = await page.locator('.changes-panel-note').first().textContent() ?? '';
+  const unexplainedText = await page.locator('.changes-panel-section--unexplained').textContent() ?? '';
   assert(notesText.includes('Give people a nickname') && notesText.includes('greet customers by nickname'), 'SC10: the note shows its title and body', notesText);
   assert(notesText.includes('Person.nickname — column added'), 'SC10: the note lists the item it covers', notesText);
   assert(unexplainedText.includes('PaymentAllocation — entity removed'), 'SC10: the removal is listed under unexplained', unexplainedText);
