@@ -2,6 +2,7 @@
 
 /* Dark-palette defaults so the initial paint doesn't flash white before JS applies theme vars */
 :root {
+  --schema-copy-size: 20px;
   --color-background: #0e1116;
   --color-text: #e6edf3;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -67,8 +68,8 @@ a {
 .schema-copy button {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--schema-copy-size);
+  height: var(--schema-copy-size);
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -725,16 +726,16 @@ label.settings-item:hover {
 
 /* Wide tables (Attributes / Relationships / Examples) scroll within their own
    container instead of forcing the whole modal to scroll horizontally. */
-.table-scroll:has(.schema-copy) {
-  margin-inline-start: -20px;
-  padding-inline-start: 20px;
-  max-width: calc(100% + 20px);
-}
-
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.table-scroll:has(.schema-copy) {
+  margin-inline-start: calc(-1 * var(--schema-copy-size));
+  padding-inline-start: var(--schema-copy-size);
+  max-width: calc(100% + var(--schema-copy-size));
 }
 
 .modal-close {

@@ -41,7 +41,7 @@ async function assertCentered(button: Locator, label: Locator) {
   assert.ok(Math.abs(icon.y + (icon.height - text.height) / 2 - text.y) <= 1, 'copy icon is vertically centered on its label');
 }
 
-async function assertNoIndent(button: Locator, label: string) {
+async function assertNoIndent(button: Locator, nameSelector: string) {
   const offset = await button.evaluate((el, selector) => {
     const copy = el.parentElement!;
     const wrapper = copy.parentElement!;
@@ -52,8 +52,17 @@ async function assertNoIndent(button: Locator, label: string) {
     const after = name.getBoundingClientRect().x;
     wrapper.insertBefore(copy, next);
     return before - after;
-  }, label);
-  assert.ok(Math.abs(offset) <= 1, `copy control must not indent ${label}: ${offset}px`);
+  }, nameSelector);
+  assert.ok(Math.abs(offset) <= 1, `copy control must not indent ${nameSelector}: ${offset}px`);
+}
+
+async function assertUnclipped(button: Locator) {
+  const visible = await button.evaluate(el => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return [left + 2, right - 2].every(x =>
+      [top + 2, bottom - 2].every(y => document.elementFromPoint(x, y) === el));
+  });
+  assert.ok(visible, 'all four corners of the revealed copy button are hit-testable');
 }
 
 cpSync(fixture, model, { recursive: true, filter: source => source !== join(fixture, '.ignatius') });
@@ -144,9 +153,11 @@ try {
     await assertNoIndent(modalColumn, 'code');
     await hoverName(modalTable);
     await assertCentered(modalTable, title);
+    await assertUnclipped(modalTable);
     if (shots) await page.screenshot({ path: join(shots, 'graph-detail-copy.png') });
     await copy(page, modalTable, table);
     await hoverName(modalColumn);
+    await assertUnclipped(modalColumn);
     await assertCentered(modalColumn, modalColumn.locator('../..').locator('code'));
     await copy(page, modalColumn, column);
     await title.waitFor();
