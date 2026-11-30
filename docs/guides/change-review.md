@@ -71,8 +71,6 @@ Rejecting an entity or a process holds every change under it, so its own badge a
 
 Click an entity's change icon in the entity dialog or the Dictionary's Read lens to see why. Processes, externals, and stores in the Dictionary carry the same badge for their flow changes. A scrollable popover has one row per change, with the reason the note gives for that change under it and how long ago it appeared. A change no note covers reads "no note covers this". When a note covers a change but gives no reason for it, the popover leaves the row bare, and the note's body is under **Full note** at the bottom.
 
-In the Changes panel and change popovers, each copy icon copies the exact table or column name immediately before it without navigating.
-
 In an entity's column table, an added or changed icon is a button that opens the same popover for that column alone: its reason, the note's title, and the fields that changed. Hover a column row to get a comment button (a speech-bubble icon) for it.
 
 An entity's example table tints an added or changed row and puts a tag in its first cell; the tag opens the row's change and the note's reason for the examples. The table opens by itself when a row changed. The examples tag and a comment button on the examples as a whole sit on the table's heading line; the tag's popover and the Changes panel also list removed rows. A process dialog's example tables tag their changed rows the same way.

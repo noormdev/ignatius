@@ -5,7 +5,7 @@ import type { FeedbackTarget, ReviewedItem } from '../../../model/change-review'
 import { approve, postFeedback, resolveFeedback, writeThenRefresh, type WriteResult } from '../../logic/review-api';
 import { popoverScope, rejectionOn, type PopoverPart, type PopoverScope } from '../../logic/review-targets';
 import { absoluteTime, relativeTime } from '../../logic/relative-time';
-import { flowNames, ReviewItemLabel } from './ChangesPanel';
+import { flowNames, itemLabel } from './ChangesPanel';
 import { Composer } from './Composer';
 import { CommentIcon } from './FeedbackControls';
 import { ChangeIcon, changeWords } from './ChangeIcon';
@@ -154,7 +154,7 @@ function ChangePopover({ changes, placement, diagrams, part, compose, setCompose
         {changes.items.map((item, i) => (
           <li key={i} className="change-popover-item" data-ignatius="change-popover-item">
             <div className="change-popover-item-head">
-              <span><ReviewItemLabel item={item} diagrams={diagrams} /></span>
+              <span>{itemLabel(item, diagrams)}</span>
               <time dateTime={item.seenAt} title={absoluteTime(item.seenAt)}>{relativeTime(item.seenAt)}</time>
             </div>
             {reasonLine(item, changes)}

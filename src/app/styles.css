@@ -36,8 +36,27 @@ a {
 
 .schema-copy {
   display: inline-flex;
-  vertical-align: middle;
-  margin-inline-start: 0.2em;
+}
+
+:not(.graph-schema-copy, foreignObject):has(> .schema-copy) {
+  position: relative;
+  padding-inline-start: 22px;
+}
+
+:not(.graph-schema-copy, foreignObject) > .schema-copy {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+:not(.graph-schema-copy, foreignObject):hover > .schema-copy,
+[data-copy-revealed] > .schema-copy,
+.schema-copy:has(> button:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .schema-name {
@@ -96,7 +115,7 @@ a {
 }
 
 .flow-schema-name:hover > .flow-schema-copy,
-.flow-schema-copy:focus-within {
+.flow-schema-copy:has(button:focus-visible) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -2061,7 +2080,7 @@ button.flow-crumb__label:hover {
 }
 
 .changes-panel-item {
-  position: relative;
+  display: block;
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -2075,21 +2094,11 @@ button.flow-crumb__label:hover {
   font-family: inherit;
 }
 
-.review-label-action {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  pointer-events: none;
-}
-
-.changes-panel-item:has(.review-label-action) {
+button.changes-panel-item {
   cursor: pointer;
 }
 
-.changes-panel-item:has(.review-label-action):is(:hover, :has(.review-label-action:focus-visible)) {
+button.changes-panel-item:hover {
   background: var(--color-surface-alt);
 }
 
@@ -4075,14 +4084,11 @@ a.dict-link-missing:hover {
 }
 
 .dict-nav-table > .dict-nav-link {
-  padding-inline-end: 2.5rem;
+  padding-inline-start: 0.25rem;
 }
 
 .dict-nav-table > .schema-copy {
-  position: absolute;
-  inset-inline-end: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%);
+  inset-inline-start: 2px;
 }
 
 /* No-results message */
@@ -5125,14 +5131,18 @@ tr:hover .col-comment,
 }
 
 .feedback-target {
-  position: relative;
   min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
   color: var(--color-link);
-  cursor: pointer;
+  font: inherit;
   overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
 }
 
-.feedback-target:is(:hover, :has(.review-label-action:focus-visible)) {
+.feedback-target:hover {
   text-decoration: underline;
 }
 
@@ -5165,26 +5175,6 @@ tr:hover .col-comment,
   display: flex;
   align-items: flex-start;
   gap: 6px;
-}
-
-.review-schema-name {
-  display: inline-block;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  vertical-align: middle;
-}
-
-.review-schema-name-end {
-  white-space: nowrap;
-}
-
-.review-schema-name-end > .schema-copy {
-  display: inline-block;
-}
-
-.review-schema-name-end .schema-copy button {
-  display: inline-grid;
-  vertical-align: middle;
 }
 
 .changes-panel-row > .review-btn {

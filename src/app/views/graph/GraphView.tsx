@@ -2046,7 +2046,8 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
         const { x, y } = evt.target.renderedPosition();
         const halfWidth = evt.target.renderedOuterWidth() / 2;
         // Overlap the node's hit area, not Cytoscape's larger painted selection bounds.
-        const left = x + halfWidth + 17 <= panel.clientWidth ? x + halfWidth - 3 : x - halfWidth - 17;
+        const leftEdge = x - halfWidth;
+        const left = leftEdge >= 17 ? leftEdge - 17 : Math.min(panel.clientWidth - 20, x + halfWidth - 3);
         setCopyLabel({
           name: id,
           x: Math.max(0, left),

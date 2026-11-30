@@ -785,6 +785,24 @@ export function App() {
     // refreshDiff closes over nothing that changes.
   }, [diff]);
 
+  useEffect(() => {
+    let revealed: Element | null = null;
+    function revealOnTouch(event: PointerEvent) {
+      const next = event.pointerType === 'touch' && event.target instanceof Element
+        ? event.target.closest(':not(.graph-schema-copy, foreignObject):has(> .schema-copy)')
+        : null;
+      if (next === revealed) return;
+      revealed?.removeAttribute('data-copy-revealed');
+      next?.setAttribute('data-copy-revealed', '');
+      revealed = next;
+    }
+    document.addEventListener('pointerdown', revealOnTouch, true);
+    return () => {
+      document.removeEventListener('pointerdown', revealOnTouch, true);
+      revealed?.removeAttribute('data-copy-revealed');
+    };
+  }, []);
+
   return (
     <div className="app" ref={appRef}>
       {/* ── ERD surface chrome (hidden on flow surface) ── */}

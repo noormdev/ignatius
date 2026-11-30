@@ -809,8 +809,15 @@ function ExternalNode({ label, pos, c, kindColors, onOpenDoc }: {
   );
 }
 
-function FlowStoreCopy({ name, x, y, pixelsPerUnit }: { name: string; x: number; y: number; pixelsPerUnit: number }) {
+type CopyViewport = { left: number; right: number };
+
+function FlowStoreCopy({ name, left, right, y, pixelsPerUnit, copyViewport }: {
+  name: string; left: number; right: number; y: number; pixelsPerUnit: number; copyViewport: CopyViewport;
+}) {
   const px = 1 / pixelsPerUnit;
+  const x = left - 19 * px >= copyViewport.left ? left - 19 * px
+    : right + 19 * px <= copyViewport.right ? right - px
+    : Math.max(left, copyViewport.left);
   return (
     <g className="flow-schema-copy" transform={`translate(${x},${y - 10 * px}) scale(${px})`}>
       <foreignObject width={20} height={20}>
@@ -821,11 +828,12 @@ function FlowStoreCopy({ name, x, y, pixelsPerUnit }: { name: string; x: number;
 }
 
 function StoreNode({
-  storeKind, storeNum, storeName, tableName, pixelsPerUnit, pos, duplicated, c, kindColors, onOpenDoc,
+  storeKind, storeNum, storeName, tableName, pixelsPerUnit, copyViewport, pos, duplicated, c, kindColors, onOpenDoc,
 }: {
   storeKind: FlowStoreKind; storeNum: number; storeName: string; pos: NodePos; duplicated: boolean; c: FlowPalette;
   tableName?: string;
   pixelsPerUnit: number;
+  copyViewport: CopyViewport;
   /** Kind-specific colors for this store. */
   kindColors?: FlowKindEntry;
   onOpenDoc?: () => void;
@@ -881,7 +889,7 @@ function StoreNode({
           STORE_INFO_PAD), vertically centred — on the store's own fill so the
           click always lands, and visibly part of the container. */}
       <InfoBadge cx={rightX - INFO_R - 4} cy={pos.y} color={stroke} c={c} onOpen={onOpenDoc} />
-      {tableName && <FlowStoreCopy name={tableName} x={rightX} y={pos.y} pixelsPerUnit={pixelsPerUnit} />}
+      {tableName && <FlowStoreCopy name={tableName} left={x} right={rightX} y={pos.y} pixelsPerUnit={pixelsPerUnit} copyViewport={copyViewport} />}
     </g>
   );
 }
@@ -908,10 +916,11 @@ const PEEK_MID_OFFSET = STACK_ROW_PEEK_GAP / 2;
  * into the next.
  */
 function StackNode({
-  node, pos, c, kindPalette, onOpenDoc, suppressDuplicateMarker = false, pixelsPerUnit,
+  node, pos, c, kindPalette, onOpenDoc, suppressDuplicateMarker = false, pixelsPerUnit, copyViewport,
 }: {
   node: StackNodeData; pos: NodePos; c: FlowPalette;
   pixelsPerUnit: number;
+  copyViewport: CopyViewport;
   /** Full palette: every visible row resolves its own store kind independently. */
   kindPalette?: Record<FlowKindKey, FlowKindEntry>;
   onOpenDoc?: () => void;
@@ -1030,7 +1039,7 @@ function StackNode({
             <text x={bodyX + 6} y={rowMidY} fill={text} fontSize={11.5} textAnchor="start">
               {bodyLabel}
             </text>
-            {tableName && <FlowStoreCopy name={tableName} x={rightX} y={rowMidY - 4} pixelsPerUnit={pixelsPerUnit} />}
+            {tableName && <FlowStoreCopy name={tableName} left={x} right={rightX} y={rowMidY - 4} pixelsPerUnit={pixelsPerUnit} copyViewport={copyViewport} />}
           </g>
         );
       })}
@@ -1533,6 +1542,7 @@ export function FlowDiagramSvg({
 
   const [fitScale, setFitScale] = useState(1);
   const pixelsPerUnit = scale * fitScale;
+  const copyViewport = { left: (vbX - tx) / scale, right: (vbX + vbW - tx) / scale };
   useEffect(() => {
     const measure = () => setFitScale(currentFitScale() || 1);
     measure();
@@ -2267,6 +2277,7 @@ export function FlowDiagramSvg({
                   storeName={displayLabel}
                   tableName={storeKind === 'db' ? slugName : undefined}
                   pixelsPerUnit={pixelsPerUnit}
+                  copyViewport={copyViewport}
                   pos={pos}
                   duplicated={!suppressDuplicateMarker && (node.duplicated ?? false)}
                   c={c}
@@ -2308,6 +2319,7 @@ export function FlowDiagramSvg({
                   kindPalette={kindPalette}
                   onOpenDoc={openStack}
                   pixelsPerUnit={pixelsPerUnit}
+                  copyViewport={copyViewport}
                   suppressDuplicateMarker={suppressDuplicateMarker}
                 />
               </g>
