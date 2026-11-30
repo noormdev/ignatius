@@ -752,6 +752,10 @@ label.settings-item:hover {
 .modal-header h1 {
   font-size: 22px;
   font-weight: 600;
+}
+
+.modal-header > h1,
+.modal-header > .schema-name-heading {
   margin-bottom: 8px;
 }
 .modal-badges {

@@ -34,6 +34,13 @@ async function hoverName(button: Locator) {
   assert.equal(await button.evaluate(el => getComputedStyle(el.parentElement!).opacity), '1', 'hovering the name reveals its copy button');
 }
 
+async function assertCentered(button: Locator, label: Locator) {
+  const icon = await button.boundingBox();
+  const text = await label.boundingBox();
+  assert.ok(icon && text, 'copy button and label both have layout boxes');
+  assert.ok(Math.abs(icon.y + (icon.height - text.height) / 2 - text.y) <= 1, 'copy icon is vertically centered on its label');
+}
+
 cpSync(fixture, model, { recursive: true, filter: source => source !== join(fixture, '.ignatius') });
 const handle = serveCommand(model, { port });
 try {
@@ -119,9 +126,11 @@ try {
     const modalColumn = dialog.locator('.doc-section table').getByRole('button', { name: `Copy column name: ${column}`, exact: true }).first();
 
     await hoverName(modalTable);
+    await assertCentered(modalTable, title);
     if (shots) await page.screenshot({ path: join(shots, 'graph-detail-copy.png') });
     await copy(page, modalTable, table);
     await hoverName(modalColumn);
+    await assertCentered(modalColumn, modalColumn.locator('../..').locator('code'));
     await copy(page, modalColumn, column);
     await title.waitFor();
 
