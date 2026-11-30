@@ -745,7 +745,7 @@ label.settings-item:hover {
   pointer-events: none;
 }
 
-/* Keep the button in the scrollport when its normal left offset scrolls out. */
+/* Clamp at the cell's inline padding when the normal left offset scrolls out. */
 .table-scroll .schema-copy > button {
   position: sticky;
   inset-inline-start: 8px;

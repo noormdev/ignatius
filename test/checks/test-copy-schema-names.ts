@@ -173,6 +173,11 @@ try {
     assert.equal(await scrollTable.evaluate(el => el.scrollLeft), 24, 'the attributes table is horizontally scrolled');
     await hoverName(modalColumn);
     await assertUnclipped(modalColumn);
+    const nameHit = await modalColumn.locator('../..').locator('code').evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+    });
+    assert.ok(nameHit, 'the copy wrapper does not intercept pointer events on the column name');
     if (shots) await page.screenshot({ path: join(shots, 'graph-table-copy-scrolled.png') });
 
     await page.goto(`${base}/#view=flow&dfd=order-to-cash&flowview=connected&collapse=stores`);
