@@ -40,12 +40,12 @@ a {
 
 :not(.graph-schema-copy, foreignObject):has(> .schema-copy) {
   position: relative;
-  padding-inline-start: 22px;
 }
 
 :not(.graph-schema-copy, foreignObject) > .schema-copy {
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline-end: 100%;
+  z-index: 1;
   top: 50%;
   transform: translateY(-50%);
   opacity: 0;
@@ -725,6 +725,12 @@ label.settings-item:hover {
 
 /* Wide tables (Attributes / Relationships / Examples) scroll within their own
    container instead of forcing the whole modal to scroll horizontally. */
+.table-scroll:has(.schema-copy) {
+  margin-inline-start: -20px;
+  padding-inline-start: 20px;
+  max-width: calc(100% + 20px);
+}
+
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
