@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.1](https://github.com/noormdev/ignatius/compare/v0.27.0...v0.27.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **viewer:** remove copy buttons from graph and flow canvases ([#64](https://github.com/noormdev/ignatius/issues/64)) ([47698e7](https://github.com/noormdev/ignatius/commit/47698e7fc7093dd9a96ebf17e3d4e8c8722daac1))
+
 ## [0.27.0](https://github.com/noormdev/ignatius/compare/v0.26.0...v0.27.0) (2026-12-01)
 
 
