@@ -93,7 +93,7 @@ export function ExamplesAccordion({ node, variant = 'modal', changes }: { node: 
         <div className="dict-examples-table-wrap">
           <table className="dict-examples-table">
             <thead>
-              <tr>{headers.map(h => <th key={h}><code>{h}</code><CopySchemaName name={h} kind="column" /></th>)}</tr>
+              <tr>{headers.map(h => <th key={h}><span className="schema-name"><code>{h}</code><CopySchemaName name={h} kind="column" /></span></th>)}</tr>
             </thead>
             <tbody>
               {examples.map((row, i) => (
@@ -120,7 +120,7 @@ export function ExamplesAccordion({ node, variant = 'modal', changes }: { node: 
         <table>
           <thead>
             <tr>
-              {headers.map(h => <th key={h}>{h}<CopySchemaName name={h} kind="column" /></th>)}
+              {headers.map(h => <th key={h}><span className="schema-name">{h}<CopySchemaName name={h} kind="column" /></span></th>)}
             </tr>
           </thead>
           <tbody>

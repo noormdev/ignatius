@@ -37,27 +37,124 @@ a {
 
 .schema-copy {
   display: inline-flex;
+  align-items: center;
 }
 
 :not(.graph-schema-copy, foreignObject):has(> .schema-copy) {
   position: relative;
 }
 
+/* A floating toolbar at the name's end that takes no layout space. It is centered and slid
+   with margins, not a transform: a transform would trap its popovers' fixed positioning. */
 :not(.graph-schema-copy, foreignObject) > .schema-copy {
+  --schema-toolbar-height: calc(var(--schema-copy-size) + 4px);
   position: absolute;
-  inset-inline-end: 100%;
-  z-index: 1;
+  inset-inline-start: 100%;
   top: 50%;
-  transform: translateY(-50%);
+  z-index: 2;
+  height: var(--schema-toolbar-height);
+  margin-block-start: calc(var(--schema-toolbar-height) / -2);
+  margin-inline-start: var(--schema-toolbar-gap, 4px);
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
   opacity: 0;
   pointer-events: none;
 }
 
+/* Bridges the gap to the name so the pointer keeps hover on its way to the toolbar. */
+:not(.graph-schema-copy, foreignObject) > .schema-copy::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: 6px;
+}
+
 :not(.graph-schema-copy, foreignObject):hover > .schema-copy,
 [data-copy-revealed] > .schema-copy,
-.schema-copy:has(> button:focus-visible) {
+.schema-copy:has(:focus-visible, [aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* The toolbar's z-index caps the stacking of its open popover, so it rises to the popover's layer. */
+.schema-copy:has(> .change-badge-anchor > [aria-expanded="true"]) {
+  z-index: 230;
+}
+
+/* In a table's last column (unless it is also the first) the toolbar opens on the left:
+   on the right, even hidden, it would widen the scrollport and add a horizontal scrollbar. */
+:is(th, td):last-child:not(:first-child) > .schema-name > .schema-copy {
+  inset-inline: auto 100%;
+  margin-inline: 0 var(--schema-toolbar-gap, 4px);
+}
+
+:is(th, td):last-child:not(:first-child) > .schema-name > .schema-copy::before {
+  inset-inline: 100% auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :not(.graph-schema-copy, foreignObject) > .schema-copy {
+    --schema-toolbar-gap: 0px;
+    transition: opacity 120ms ease-out, margin 120ms ease-out;
+  }
+
+  :not(.graph-schema-copy, foreignObject):hover > .schema-copy,
+  [data-copy-revealed] > .schema-copy,
+  .schema-copy:has(:focus-visible, [aria-expanded="true"]) {
+    --schema-toolbar-gap: 4px;
+  }
+}
+
+/* A name's marks at rest: a dot glowing in its change's color, then a teal dot when it has
+   feedback. Hover opens the toolbar holding the badges they stand for. */
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > :is([data-change], [data-rejected]), > .schema-copy > .change-badge-anchor > .comment-button--has)::after {
+  content: '';
+  display: inline-block;
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 5px;
+  border-radius: 50%;
+  background: var(--schema-dot);
+  box-shadow: var(--schema-dot-glow, none);
+  vertical-align: middle;
+}
+
+/* Zero specificity, so a change's color takes the first dot over the comment teal. */
+:where(:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-rejected], > .schema-copy > .change-badge-anchor > .comment-button--has)) {
+  --schema-dot: var(--comment-text);
+}
+
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-change="added"]) {
+  --schema-dot: var(--change-added);
+}
+
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-change="changed"]) {
+  --schema-dot: var(--change-changed);
+}
+
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-change="removed"]) {
+  --schema-dot: var(--change-removed);
+}
+
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-unexplained]) {
+  --schema-dot: var(--change-unexplained);
+}
+
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-change]) {
+  --schema-dot-glow: 0 0 5px 1px color-mix(in srgb, var(--schema-dot) 70%, transparent);
+}
+
+/* Both marks: the comment dot is drawn as an offset copy of the change dot's box. */
+:is(.schema-name, .schema-name-heading):has(> .schema-copy > [data-change]):has(> .schema-copy > [data-rejected], > .schema-copy > .change-badge-anchor > .comment-button--has)::after {
+  margin-inline-end: 10px;
+  box-shadow: var(--schema-dot-glow), 10px 0 0 var(--comment-text);
 }
 
 .schema-name {
@@ -65,7 +162,7 @@ a {
   white-space: nowrap;
 }
 
-.schema-copy button {
+.schema-copy > button {
   display: grid;
   place-items: center;
   width: var(--schema-copy-size);
@@ -78,16 +175,30 @@ a {
   cursor: pointer;
 }
 
-.schema-copy button:hover,
-.schema-copy button:focus-visible {
+.schema-copy > button:hover,
+.schema-copy > button:focus-visible {
   background: var(--color-surface-alt);
   color: var(--color-text);
 }
 
-.schema-copy svg {
+.schema-copy > button svg {
   width: 14px;
   height: 14px;
   pointer-events: none;
+}
+
+.schema-copy > :is(.change-badge, .change-tag),
+.schema-copy > .change-badge-anchor > :is(.comment-button, .change-badge, .change-tag) {
+  height: var(--schema-copy-size);
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.schema-copy > .change-badge-anchor > :is(.comment-button, .change-badge--button, .change-tag--button):is(:hover, :focus-visible) {
+  background: var(--color-surface-alt);
 }
 
 .schema-name-heading {
@@ -730,36 +841,6 @@ label.settings-item:hover {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-/* Widen the scrollport left by one button width without moving the labels. */
-:is(.table-scroll, .dict-table-wrap):has(.schema-copy) {
-  margin-inline-start: calc(-1 * var(--schema-copy-size));
-  padding-inline-start: var(--schema-copy-size);
-  max-width: calc(100% + var(--schema-copy-size));
-}
-
-/* Give the sticky button room to travel without intercepting label clicks. */
-.table-scroll :not(.graph-schema-copy, foreignObject) > .schema-copy {
-  inset-inline: calc(-1 * var(--schema-copy-size)) 0;
-  pointer-events: none;
-}
-
-/* Clamp at the cell's inline padding when the normal left offset scrolls out. */
-.table-scroll .schema-copy > button {
-  position: sticky;
-  inset-inline-start: 8px;
-  background: var(--color-background);
-}
-
-.table-scroll .schema-copy > button:hover,
-.table-scroll .schema-copy > button:focus-visible {
-  background: var(--color-surface-alt);
-}
-
-.table-scroll :is(:hover, [data-copy-revealed]) > .schema-copy > button,
-.table-scroll .schema-copy > button:focus-visible {
-  pointer-events: auto;
 }
 
 .modal-close {
@@ -2273,6 +2354,7 @@ button.changes-panel-item:hover {
 .change-popover {
   position: fixed;
   z-index: 230;
+  white-space: normal;
   overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--color-border);
@@ -2347,7 +2429,17 @@ button.changes-panel-item:hover {
 
 .change-row--removed > td {
   text-decoration: line-through;
+}
+
+/* A cell holding a name dims only the name, so its toolbar and popovers stay at full strength;
+   the inline-block wrapper also stops the row's line-through from reaching the name. */
+.change-row--removed > td:not(:has(> .schema-name)),
+.change-row--removed > td > .schema-name > code {
   opacity: 0.6;
+}
+
+.change-row--removed > td > .schema-name > code {
+  text-decoration: line-through;
 }
 
 .change-tag {
@@ -2360,14 +2452,15 @@ button.changes-panel-item:hover {
   color: var(--change-row-color);
 }
 
-/* Dimmed frame and children, never the card's own opacity, so the warning badge stays at full strength like the graph ghost's ✕. */
+/* Dimmed frame and children, never the card's own opacity, so the name's change dot and toolbar stay at full strength like the graph ghost's ✕. */
 .dict-entity-section.dict-entity-section--removed {
   border-color: color-mix(in srgb, var(--color-border) 60%, transparent);
   background: color-mix(in srgb, var(--color-surface) 60%, transparent);
 }
 
 .dict-entity-section--removed > :not(.dict-entity-header),
-.dict-entity-section--removed > .dict-entity-header > :not(.change-badge, .change-badge-anchor) {
+.dict-entity-section--removed > .dict-entity-header > :not(.schema-name-heading),
+.dict-entity-section--removed > .dict-entity-header > .schema-name-heading > h2 {
   opacity: 0.6;
 }
 
@@ -4122,8 +4215,13 @@ a.dict-link-missing:hover {
   padding-inline-start: 0.25rem;
 }
 
+/* Sidebar rows span the scroller, so the toolbar sits inside the row's end. */
 .dict-nav-table > .schema-copy {
-  inset-inline-start: 2px;
+  inset-inline: auto 4px;
+}
+
+.dict-nav-table > .schema-copy::before {
+  content: none;
 }
 
 /* No-results message */
@@ -4468,6 +4566,20 @@ a.dict-link-missing:hover {
 
 .dict-grid-card-info:hover {
   color: var(--color-text);
+}
+
+/* Card names wrap up to the info button, so the heading fills to it and the toolbar sits at its end. */
+.dict-grid-card-header > .schema-name-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.dict-grid-card-header > .schema-name-heading > .schema-copy {
+  inset-inline: auto 0;
+}
+
+.dict-grid-card-header > .schema-name-heading > .schema-copy::before {
+  content: none;
 }
 
 .dict-grid-card-badge {
@@ -5022,19 +5134,6 @@ a.dict-link-missing:hover {
   padding: 0;
   font-family: inherit;
   cursor: pointer;
-}
-
-.col-comment {
-  margin-left: 6px;
-}
-
-.col-comment:not(:has(.comment-button--has)) {
-  opacity: 0;
-}
-
-tr:hover .col-comment,
-.col-comment:focus-within {
-  opacity: 1;
 }
 
 .arrow-review,

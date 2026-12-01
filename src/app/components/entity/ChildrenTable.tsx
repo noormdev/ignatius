@@ -47,13 +47,15 @@ export function ChildrenTable({
               {children.map(e => (
                 <tr key={relationshipRowKey(e)}>
                   <td>
-                    <a
-                      href={`#entity-${e.source}`}
-                      onClick={ev => { ev.preventDefault(); onNavigate(e.source); }}
-                    >
-                      {e.source}
-                    </a>
-                    <CopySchemaName name={e.source} kind="table" />
+                    <span className="schema-name">
+                      <a
+                        href={`#entity-${e.source}`}
+                        onClick={ev => { ev.preventDefault(); onNavigate(e.source); }}
+                      >
+                        {e.source}
+                      </a>
+                      <CopySchemaName name={e.source} kind="table" />
+                    </span>
                   </td>
                   <td>{e.identifying ? 'Identifying' : 'Referential'}</td>
                   <td>
@@ -100,10 +102,12 @@ export function ChildrenTable({
             {children.map(edge => (
               <tr key={relationshipRowKey(edge)}>
                 <td>
-                  <a className="fk-link" onClick={() => onNavigate(edge.source)}>
-                    {edge.source}
-                  </a>
-                  <CopySchemaName name={edge.source} kind="table" />
+                  <span className="schema-name">
+                    <a className="fk-link" onClick={() => onNavigate(edge.source)}>
+                      {edge.source}
+                    </a>
+                    <CopySchemaName name={edge.source} kind="table" />
+                  </span>
                 </td>
                 <td>{edge.identifying ? 'Identifying' : 'Referential'}</td>
                 <td>{edge.predicate.fwd}{edge.predicate.rev !== edge.predicate.fwd && <span className="predicate-rev">{edge.predicate.rev}</span>}</td>

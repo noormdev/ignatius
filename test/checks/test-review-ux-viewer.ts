@@ -87,17 +87,22 @@ try {
   const popover = page.locator('[data-ignatius="change-popover"]');
   const panel = page.locator('.changes-panel');
   const openPersonPopover = async () => {
-    if (await popover.count() === 0) await personBadge.click();
+    if (await popover.count() === 0) {
+      await personHeading.hover();
+      await personBadge.click();
+    }
     await popover.waitFor({ timeout: 5_000 });
   };
   const feedbackRows = page.locator('[data-ignatius="feedback-section"] [data-ignatius="feedback-row"]');
 
   await page.goto(`${BASE}/#view=dict`);
   const personBadge = page.locator('#entity-Person .dict-entity-header .change-badge--button');
+  const personHeading = page.locator('#entity-Person .dict-entity-header .schema-name-heading');
   await personBadge.waitFor({ timeout: 15_000 });
   await personBadge.scrollIntoViewIfNeeded();
 
   // Reasons per item
+  await personHeading.hover();
   await personBadge.click();
   await popover.waitFor({ timeout: 5_000 });
   const reasons = await popover.innerText();
@@ -120,8 +125,10 @@ try {
   assert(await popover.count() === 0, 'a second Escape closes the popover');
 
   // Column tag popover is scoped to its column
-  const nicknameTag = page.locator('#entity-Person tr:has(code:text-is("nickname")) .change-tag--button');
+  const nicknameName = page.locator('#entity-Person .dict-attr-table .schema-name:has(> code:text-is("nickname"))');
+  const nicknameTag = nicknameName.locator('.change-tag--button');
   await nicknameTag.scrollIntoViewIfNeeded();
+  await nicknameName.hover();
   await nicknameTag.click();
   await popover.waitFor({ timeout: 5_000 });
   const scoped = await popover.innerText();
@@ -167,6 +174,7 @@ try {
   // A rejection on the entity holds its columns, so the column tag shows the rejected icon too, and says so in its tooltip
   assert(await nicknameTag.locator('[data-change-icon="rejected"]').count() === 1 && (await nicknameTag.getAttribute('title'))?.includes('rejected') === true,
     'a column of a rejected entity carries the rejected icon');
+  await nicknameName.hover();
   await nicknameTag.click();
   await popover.waitFor();
   const columnRejected = await popover.innerText();

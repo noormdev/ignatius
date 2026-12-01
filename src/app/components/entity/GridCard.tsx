@@ -68,7 +68,8 @@ export function GridCard({
     >
       <div className="dict-grid-card-header">
         <span className="schema-name-heading">
-          <span className="dict-grid-card-name">{node.id}</span><CopySchemaName name={node.id} kind="table" />
+          <span className="dict-grid-card-name">{node.id}</span>
+          <CopySchemaName name={node.id} kind="table"><ChangeBadge mark={change} rejected={rejected} /></CopySchemaName>
         </span>
         <button
           className="dict-grid-card-info"
@@ -81,7 +82,6 @@ export function GridCard({
       </div>
       <div className="dict-grid-card-badge">
         <ClassificationBadge cls={node.classification} />
-        <ChangeBadge mark={change} rejected={rejected} />
       </div>
       {pkCols.length > 0 && (
         <div className="dict-grid-card-pk">

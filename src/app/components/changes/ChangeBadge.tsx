@@ -49,12 +49,14 @@ export function ChangeBadge({ mark, changes, rejected: heldBack = false, diagram
       {rejected && <ChangeIcon kind="rejected" />}
     </>
   );
+  // On the badge's outermost element, so a name whose toolbar holds it can show its dots at rest.
+  const status = { 'data-change': mark.change, 'data-unexplained': mark.unexplained || undefined, 'data-rejected': rejected || undefined };
   if (!changes || changes.items.length === 0) {
-    return <span className={className} title={words}>{icons}</span>;
+    return <span className={className} title={words} {...status}>{icons}</span>;
   }
 
   return (
-    <span className="change-badge-anchor" ref={popover.rootRef}>
+    <span className="change-badge-anchor" ref={popover.rootRef} {...status}>
       <button
         type="button"
         className={tag ? className : `${className} change-badge--button`}

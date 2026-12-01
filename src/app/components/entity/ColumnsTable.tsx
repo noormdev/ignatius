@@ -5,23 +5,24 @@ import { ChangeBadge } from '../changes/ChangeBadge';
 import { CommentButton } from '../changes/FeedbackControls';
 import { CopySchemaName } from '../ui/CopySchemaName';
 
-/** The row's change tag, a button opening that column's reasons, and its Comment affordance. */
-function ColumnMarks({ entity, name, changes }: { entity: string; name: string; changes: EntityChanges | undefined }) {
+/** A column name with its hover toolbar: copy, the column's change tag, and, for a column still in the model, its Comment button. */
+function ColumnName({ entity, name, changes, removed = false }: { entity: string; name: string; changes: EntityChanges | undefined; removed?: boolean }) {
   const mark = changes?.columns.get(name);
   return (
-    <>
-      {mark && mark.change !== 'removed' && (
-        <ChangeBadge mark={mark} changes={columnChanges(changes, name)} part={{ column: name }} variant="tag" />
-      )}
-      <CommentButton className="col-comment" target={{ entity, column: name }} />
-    </>
+    <span className="schema-name">
+      <code>{name}</code>
+      <CopySchemaName name={name} kind="column">
+        {mark && <ChangeBadge mark={mark} changes={columnChanges(changes, name)} part={{ column: name }} variant="tag" />}
+        {!removed && <CommentButton target={{ entity, column: name }} />}
+      </CopySchemaName>
+    </span>
   );
 }
 
-function RemovedColumnRows({ changes, codeType, onLink }: { changes: EntityChanges | undefined; codeType: boolean; onLink: (id: string) => void }) {
+function RemovedColumnRows({ entity, changes, codeType, onLink }: { entity: string; changes: EntityChanges | undefined; codeType: boolean; onLink: (id: string) => void }) {
   return changes?.removedColumns.map(([name, col]) => (
     <tr key={`removed-${name}`} className={changeRowClass(changes.columns.get(name))}>
-      <td><span className="schema-name"><code>{name}</code><CopySchemaName name={name} kind="column" /></span></td>
+      <td><ColumnName entity={entity} name={name} changes={changes} removed /></td>
       <td>{codeType ? <code>{col.type}</code> : col.type}</td>
       <td>—</td>
       <td>{col.nullable ? 'Yes' : 'No'}</td>
@@ -142,7 +143,7 @@ export function ColumnsTable({
               if (isAk) parts.push('AK');
               return (
                 <tr key={name} className={changeRowClass(markOf(name))}>
-                  <td><span className="schema-name"><code>{name}</code><CopySchemaName name={name} kind="column" /></span><ColumnMarks entity={node.id} name={name} changes={changes} /></td>
+                  <td><ColumnName entity={node.id} name={name} changes={changes} /></td>
                   <td><code>{col.type}</code></td>
                   <td>
                     {parts.length === 0 ? '—' : parts.map((p, i) => (
@@ -155,7 +156,7 @@ export function ColumnsTable({
                 </tr>
               );
             })}
-            <RemovedColumnRows changes={changes} codeType onLink={onDescLink ?? onNavigate} />
+            <RemovedColumnRows entity={node.id} changes={changes} codeType onLink={onDescLink ?? onNavigate} />
           </tbody>
         </table>
       </div>
@@ -205,7 +206,7 @@ export function ColumnsTable({
           <tbody>
             {cols.map(([name, col]) => (
               <tr key={name} className={changeRowClass(markOf(name))}>
-                <td><span className="schema-name"><code>{name}</code><CopySchemaName name={name} kind="column" /></span><ColumnMarks entity={node.id} name={name} changes={changes} /></td>
+                <td><ColumnName entity={node.id} name={name} changes={changes} /></td>
                 <td>{col.type}</td>
                 <td>{renderRoles(name)}</td>
                 <td>{col.nullable ? 'Yes' : 'No'}</td>
@@ -213,7 +214,7 @@ export function ColumnsTable({
                 <DescCell col={col} onLink={onDescLink ?? onNavigate} />
               </tr>
             ))}
-            <RemovedColumnRows changes={changes} codeType={false} onLink={onDescLink ?? onNavigate} />
+            <RemovedColumnRows entity={node.id} changes={changes} codeType={false} onLink={onDescLink ?? onNavigate} />
           </tbody>
         </table>
       </div>

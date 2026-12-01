@@ -76,13 +76,21 @@ export function EntityModal({ selected, model, nodeById, nodeIdSet, entityErrors
           <span key={name}>{i > 0 && ', '}{name}<CopySchemaName name={name} kind="column" /></span>
         ))}
       </span>
-      <ChangeBadge mark={changes?.mark} changes={changes} />
-      <CommentButton target={{ entity: selected.id }} />
     </div>
   );
 
   return (
-    <Modal title={selected.id.replace(/_/g, ' ')} titleAction={<CopySchemaName name={selected.id} kind="table" />} onClose={onClose} headerExtra={badges}>
+    <Modal
+      title={selected.id.replace(/_/g, ' ')}
+      titleAction={(
+        <CopySchemaName name={selected.id} kind="table">
+          <ChangeBadge mark={changes?.mark} changes={changes} />
+          <CommentButton target={{ entity: selected.id }} />
+        </CopySchemaName>
+      )}
+      onClose={onClose}
+      headerExtra={badges}
+    >
       <ColumnsTable
         node={selected}
         edges={edges}

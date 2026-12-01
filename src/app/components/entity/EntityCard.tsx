@@ -57,9 +57,13 @@ export function EntityCard({
       id={`entity-${node.id}`}
     >
       <div className="dict-entity-header">
-        <div className="schema-name-heading"><h2>{node.id}</h2><CopySchemaName name={node.id} kind="table" /></div>
-        <ChangeBadge mark={changes?.mark} changes={changes} />
-        <CommentButton target={{ entity: node.id }} />
+        <div className="schema-name-heading">
+          <h2>{node.id}</h2>
+          <CopySchemaName name={node.id} kind="table">
+            <ChangeBadge mark={changes?.mark} changes={changes} />
+            <CommentButton target={{ entity: node.id }} />
+          </CopySchemaName>
+        </div>
         <ClassificationBadge cls={node.classification} />
         {isBasetypeOf && (
           <span

@@ -46,7 +46,7 @@ ignatius serve [path] [-p|--port <port>] [--model <key>] [-o|--open]
 - **Dictionary** — one inline, searchable reference page fusing the entity data dictionary and the flow process dictionary. Every entity, process, external, and data store renders in full; a search box filters live across titles, descriptions, properties, and data types; cross-references are anchor links. No dialogs.
 - **Flows** — the DFD viewer (see [Process flows](flows.md)). A `db:` store node opens the same rich entity dialog as a graph node; a process, external, or non-`db` store opens a plain markdown dialog.
 
-Hover over a table or column name to reveal its copy icon on the left. The icon copies the exact model identifier. You can also Tab to the icon, or tap the name in table details on a touch screen. In Graph, search for a table, press Enter to select it, then Tab to its copy icon. Flow contracts offer copy icons for database tables and columns only.
+Hover over a table or column name to open a small toolbar beside it: to its right, or to its left in a table's last column; in the Dictionary sidebar it sits at the right end of the row. Its copy button copies the exact model identifier. While serving, entity headings and column-table names also get a comment button there, and a changed name its change icon (see [Change review](change-review.md)). You can also Tab to the toolbar, or tap the name on a touch screen. In Graph, search for a table, press Enter to select it, then Tab to its copy button. Flow contracts offer copy buttons for database tables and columns only.
 
 While serving, a findings panel lists any schema problems and updates on every save. See [Validation and findings](validation.md).
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 
 // A viewer served over plain HTTP has no Async Clipboard API.
 function copyFromSelection(text: string, button: HTMLButtonElement) {
@@ -18,7 +18,8 @@ function copyFromSelection(text: string, button: HTMLButtonElement) {
   }
 }
 
-export function CopySchemaName({ name, kind }: { name: string; kind: 'table' | 'column' }) {
+/** The hover toolbar beside a table or column name: a copy button, then any `children` actions such as its comment button. */
+export function CopySchemaName({ name, kind, children }: { name: string; kind: 'table' | 'column'; children?: ReactNode }) {
   const [status, setStatus] = useState<'copied' | 'failed' | null>(null);
 
   useEffect(() => {
@@ -51,6 +52,7 @@ export function CopySchemaName({ name, kind }: { name: string; kind: 'table' | '
         </svg>
       </button>
       <span className="sr-only" role="status">{feedback}</span>
+      {children}
     </span>
   );
 }

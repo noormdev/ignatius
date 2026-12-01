@@ -28,10 +28,19 @@ async function copy(page: Page, button: Locator, expected: string, keyboard = fa
   await page.waitForFunction(value => navigator.clipboard.readText().then(text => text === value), expected);
 }
 
+/** The toolbar's opacity once its reveal or hide transition has finished. */
+function toolbarOpacity(button: Locator) {
+  return button.evaluate(async el => {
+    const toolbar = el.parentElement!;
+    await Promise.all(toolbar.getAnimations().map(animation => animation.finished.catch(() => undefined)));
+    return getComputedStyle(toolbar).opacity;
+  });
+}
+
 async function hoverName(button: Locator) {
   const name = button.locator('../..');
   await name.hover();
-  assert.equal(await button.evaluate(el => getComputedStyle(el.parentElement!).opacity), '1', 'hovering the name reveals its copy button');
+  assert.equal(await toolbarOpacity(button), '1', 'hovering the name reveals its copy button');
 }
 
 async function assertCentered(button: Locator, label: Locator) {
@@ -56,16 +65,35 @@ async function assertNoIndent(button: Locator, nameSelector: string) {
   assert.ok(Math.abs(offset) <= 1, `copy control must not indent ${nameSelector}: ${offset}px`);
 }
 
-async function assertUnclipped(button: Locator) {
-  const blocked = await button.evaluate(el => {
-    const { left, right, top, bottom } = el.getBoundingClientRect();
-    return [left + 2, right - 2].flatMap(x =>
-      [top + 2, bottom - 2].map(y => {
+async function assertClear(button: Locator) {
+  const problems = await button.evaluate(el => {
+    const icon = el.getBoundingClientRect();
+    const found = [icon.left + 2, icon.right - 2].flatMap(x =>
+      [icon.top + 2, icon.bottom - 2].map(y => {
         const hit = document.elementFromPoint(x, y);
-        return hit === el ? null : `${Math.round(x)},${Math.round(y)} hit ${hit?.tagName}.${hit?.getAttribute('class')}`;
+        return el.contains(hit) ? null : `${Math.round(x)},${Math.round(y)} hit ${hit?.tagName}.${hit?.getAttribute('class')}`;
       })).filter(Boolean);
+    const label = document.createRange();
+    label.setStart(el.parentElement!.parentElement!, 0);
+    label.setEndBefore(el.parentElement!);
+    const text = label.getBoundingClientRect();
+    if (text.width === 0) found.push('has no label before it');
+    const covered = Math.min(icon.right, text.right) - Math.max(icon.left, text.left);
+    if (covered > 0.5) found.push(`covers its label by ${covered.toFixed(1)}px`);
+    return found;
   });
-  assert.deepEqual(blocked, [], 'all four corners of the revealed copy button are hit-testable');
+  assert.deepEqual(problems, [], `${await button.getAttribute('aria-label')} is fully clickable and leaves its label readable`);
+}
+
+async function assertTableCopiesClear(scope: Locator) {
+  await scope.evaluate(el => el.querySelectorAll('details').forEach(d => { d.open = true; }));
+  const buttons = await scope.locator('table .schema-copy > button').all();
+  assert.ok(buttons.length > 0, 'the scope renders table copy buttons');
+  for (const button of buttons) {
+    await button.evaluate(el => el.parentElement!.parentElement!.scrollIntoView({ block: 'center' }));
+    await hoverName(button);
+    await assertClear(button);
+  }
 }
 
 cpSync(fixture, model, { recursive: true, filter: source => source !== join(fixture, '.ignatius') });
@@ -82,14 +110,15 @@ try {
     const dictTable = section.locator('.dict-entity-header').getByRole('button', { name: `Copy table name: ${table}`, exact: true });
     const dictColumn = section.locator('.dict-attr-table').getByRole('button', { name: `Copy column name: ${column}`, exact: true });
     await page.mouse.move(0, 0);
-    assert.equal(await dictTable.evaluate(el => getComputedStyle(el.parentElement!).opacity), '0', 'copy buttons are hidden at rest');
+    assert.equal(await toolbarOpacity(dictTable), '0', 'copy buttons are hidden at rest');
     await hoverName(dictTable);
     const heading = (await section.getByRole('heading', { name: table, exact: true, level: 2 }).boundingBox())!;
     const icon = (await dictTable.boundingBox())!;
-    assert.ok(icon.x + icon.width <= heading.x, 'copy button sits to the left of the heading');
+    assert.ok(icon.x >= heading.x + heading.width, 'the toolbar sits to the right of the heading');
 
-    await hoverName(dictColumn);
-    await assertUnclipped(dictColumn);
+    await assertTableCopiesClear(section);
+    await assertTableCopiesClear(page.locator('.dict-entity-section:has(.dict-examples-table-wrap .schema-copy)').first());
+    await assertTableCopiesClear(page.locator('section[id^="process-"]:has(.flow-table-wrap .schema-copy)').first());
 
     if (shots) {
       mkdirSync(shots, { recursive: true });
@@ -100,7 +129,7 @@ try {
     await hoverName(dictTable);
     await copy(page, dictTable, table);
     await page.mouse.move(0, 0);
-    assert.equal(await dictTable.evaluate(el => getComputedStyle(el.parentElement!).opacity), '0', 'leaving the name hides a mouse-activated copy button');
+    assert.equal(await toolbarOpacity(dictTable), '0', 'leaving the name hides a mouse-activated copy button');
     await copy(page, dictColumn, column, true);
     assert.equal(await page.getByRole('dialog').count(), 0, 'copying a dictionary name does not open a dialog');
 
@@ -109,13 +138,20 @@ try {
     const beforeSidebarCopy = await page.evaluate(() => location.hash);
     const navCopy = nav.getByRole('button', { name: 'Copy table name: SalesOrder', exact: true });
     await hoverName(navCopy);
+    const coveredNavNames = await nav.evaluate(panel => [...panel.querySelectorAll('.dict-nav-table')].flatMap(row => {
+      const text = document.createRange();
+      text.selectNodeContents(row.querySelector('.dict-nav-link')!);
+      const icon = row.querySelector('.schema-copy > button')!.getBoundingClientRect();
+      return icon.left >= text.getBoundingClientRect().right ? [] : [row.textContent];
+    }));
+    assert.deepEqual(coveredNavNames, [], 'no sidebar copy button covers its table name');
     await copy(page, navCopy, 'SalesOrder');
     assert.equal(await page.evaluate(() => location.hash), beforeSidebarCopy, 'sidebar copy does not navigate to the table');
     await page.getByRole('button', { name: 'Close sidebar', exact: true }).click();
 
     await page.getByRole('button', { name: 'Browse', exact: true }).click();
     const card = page.locator(`.dict-grid-card[data-entity-id="${table}"]`);
-    for (const [kind, name] of [['table', table], ['column', column]]) {
+    for (const [kind, name] of [['table', table], ['column', column]] as const) {
       const button = card.getByRole('button', { name: `Copy ${kind} name: ${name}`, exact: true });
       await hoverName(button);
       await copy(page, button, name);
@@ -131,7 +167,8 @@ try {
       if (box.x1 < 1 || box.y1 < 100 || box.x2 > panel.width - 21 || box.y2 > panel.height - 40) return false;
       return { x: panel.left + (box.x1 + box.x2) / 2, y: panel.top + (box.y1 + box.y2) / 2 };
     }, table);
-    const { x, y } = await position.jsonValue();
+    // waitForFunction resolves only once the callback returns the truthy position.
+    const { x, y } = (await position.jsonValue()) as { x: number; y: number };
     await page.mouse.move(x, y);
     const graphCopy = page.locator('.graph-schema-copy').getByRole('button', { name: `Copy table name: ${table}`, exact: true });
     await graphCopy.waitFor();
@@ -159,29 +196,37 @@ try {
     await assertNoIndent(modalColumn, 'code');
     await hoverName(modalTable);
     await assertCentered(modalTable, title);
-    await assertUnclipped(modalTable);
+    await assertClear(modalTable);
     if (shots) await page.screenshot({ path: join(shots, 'graph-detail-copy.png') });
     await copy(page, modalTable, table);
     await hoverName(modalColumn);
-    await assertUnclipped(modalColumn);
+    await assertClear(modalColumn);
+    if (shots) await page.screenshot({ path: join(shots, 'graph-detail-column-copy.png') });
     await assertCentered(modalColumn, modalColumn.locator('../..').locator('code'));
     await copy(page, modalColumn, column);
     await title.waitFor();
 
-    const scrollTable = modalColumn.locator('xpath=ancestor::div[contains(@class,"table-scroll")][1]');
-    await scrollTable.evaluate(el => {
-      el.style.width = '240px';
-      el.scrollLeft = 24;
-    });
-    assert.equal(await scrollTable.evaluate(el => el.scrollLeft), 24, 'the attributes table is horizontally scrolled');
+    const columnName = modalColumn.locator('../..').locator('code');
+    const columnComment = modalColumn.locator('..').locator('[data-ignatius="comment-button"]');
     await hoverName(modalColumn);
-    await assertUnclipped(modalColumn);
-    const nameHit = await modalColumn.locator('../..').locator('code').evaluate(el => {
-      const { x, y, width, height } = el.getBoundingClientRect();
-      return document.elementFromPoint(x + width / 2, y + height / 2) === el;
-    });
-    assert.ok(nameHit, 'the copy wrapper does not intercept pointer events on the column name');
-    if (shots) await page.screenshot({ path: join(shots, 'graph-table-copy-scrolled.png') });
+    const nameBox = (await columnName.boundingBox())!;
+    const commentBox = (await columnComment.boundingBox())!;
+    assert.ok(commentBox.x > nameBox.x + nameBox.width && Math.abs(commentBox.y + commentBox.height / 2 - (nameBox.y + nameBox.height / 2)) <= 2,
+      'the column comment button floats on the name line instead of wrapping below it');
+    await columnComment.click();
+    const feedbackPopover = page.locator('[data-ignatius="feedback-popover"]');
+    await feedbackPopover.waitFor();
+    await page.mouse.move(0, 0);
+    assert.ok(await feedbackPopover.evaluate(pop => {
+      const { x, y, width, height } = pop.getBoundingClientRect();
+      return pop.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), 'the comment popover stays visible and usable after the pointer leaves the name');
+    if (shots) await page.screenshot({ path: join(shots, 'graph-column-comment-popover.png') });
+    await columnComment.click();
+    await feedbackPopover.waitFor({ state: 'detached' });
+
+    await assertTableCopiesClear(dialog);
+    assert.ok(await dialog.locator('details.modal-examples th .schema-copy > button').count() > 0, 'the modal sweep covered the examples headers');
 
     await page.goto(`${base}/#view=flow&dfd=order-to-cash&flowview=connected&collapse=stores`);
     const store = page.locator('g[data-token="db:SalesInvoice"] g[data-node-type="store"]').first();
@@ -201,6 +246,7 @@ try {
     await store.locator('[data-ignatius="flow-info"]').click();
     const storeDetail = page.getByRole('dialog', { name: 'SalesInvoice', exact: true });
     await storeDetail.waitFor();
+    await assertTableCopiesClear(storeDetail);
     await page.keyboard.press('Escape');
     await storeDetail.waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Fit to screen' }).click();
@@ -214,6 +260,7 @@ try {
     await page.locator('[data-ignatius="flow-chip"]', { hasText: 'sales_invoi' }).first().click();
     const flowContract = page.getByRole('dialog').getByRole('table');
     await flowContract.waitFor();
+    await assertTableCopiesClear(page.getByRole('dialog'));
     const contractCopy = flowContract.getByRole('button', { name: 'Copy column name: sales_invoice_id', exact: true });
     await hoverName(contractCopy);
     if (shots) await page.screenshot({ path: join(shots, 'flow-contract-copy.png') });
@@ -250,6 +297,7 @@ try {
     await page.keyboard.press('Enter');
     await changedEntity.waitFor();
     const changedColumn = changedEntity.locator('tr', { hasText: 'first_name' }).first();
+    await changedColumn.locator('.schema-name').hover();
     await changedColumn.locator('.change-tag--button').click();
     const popover = page.getByRole('dialog', { name: 'Why this changed', exact: true });
     await popover.waitFor();
@@ -259,7 +307,7 @@ try {
     await touch.goto(`${base}/#view=graph&entity=${table}`);
     const touchDialog = touch.getByRole('dialog', { name: 'SO Line' });
     const touchCopy = touchDialog.getByRole('button', { name: `Copy table name: ${table}`, exact: true });
-    const opacity = () => touchCopy.evaluate(el => getComputedStyle(el.parentElement!).opacity);
+    const opacity = () => toolbarOpacity(touchCopy);
     assert.equal(await opacity(), '0', 'touch does not show copy icons at rest');
     await touchDialog.getByRole('heading', { name: 'SO Line', exact: true }).tap();
     assert.equal(await opacity(), '1', 'tapping the name reveals its copy icon');
