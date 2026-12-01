@@ -35,18 +35,15 @@ a {
   height: 100%;
 }
 
-.schema-copy {
-  display: inline-flex;
-  align-items: center;
-}
-
-:not(.graph-schema-copy, foreignObject):has(> .schema-copy) {
+:has(> .schema-copy) {
   position: relative;
 }
 
 /* A floating toolbar at the name's end that takes no layout space. It is centered and slid
    with margins, not a transform: a transform would trap its popovers' fixed positioning. */
-:not(.graph-schema-copy, foreignObject) > .schema-copy {
+.schema-copy {
+  display: inline-flex;
+  align-items: center;
   --schema-toolbar-height: calc(var(--schema-copy-size) + 4px);
   position: absolute;
   inset-inline-start: 100%;
@@ -66,7 +63,7 @@ a {
 }
 
 /* Bridges the gap to the name so the pointer keeps hover on its way to the toolbar. */
-:not(.graph-schema-copy, foreignObject) > .schema-copy::before {
+.schema-copy::before {
   content: '';
   position: absolute;
   inset-block: 0;
@@ -74,7 +71,7 @@ a {
   width: 6px;
 }
 
-:not(.graph-schema-copy, foreignObject):hover > .schema-copy,
+:hover > .schema-copy,
 [data-copy-revealed] > .schema-copy,
 .schema-copy:has(:focus-visible, [aria-expanded="true"]) {
   opacity: 1;
@@ -98,12 +95,12 @@ a {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :not(.graph-schema-copy, foreignObject) > .schema-copy {
+  .schema-copy {
     --schema-toolbar-gap: 0px;
     transition: opacity 120ms ease-out, margin 120ms ease-out;
   }
 
-  :not(.graph-schema-copy, foreignObject):hover > .schema-copy,
+  :hover > .schema-copy,
   [data-copy-revealed] > .schema-copy,
   .schema-copy:has(:focus-visible, [aria-expanded="true"]) {
     --schema-toolbar-gap: 4px;
@@ -206,37 +203,6 @@ a {
   align-items: baseline;
   min-width: 0;
 }
-
-.graph-schema-copy {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  border-radius: 4px;
-  background: var(--color-surface);
-}
-
-.graph-schema-copy .schema-copy,
-.flow-schema-copy .schema-copy {
-  margin: 0;
-}
-
-.flow-schema-copy {
-  color: var(--color-text-muted);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.flow-schema-name:hover > .flow-schema-copy,
-.flow-schema-copy:has(button:focus-visible) {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.flow-schema-copy .schema-copy {
-  border-radius: 4px;
-  background: var(--color-surface);
-}
-
 
 @media print {
   .schema-copy {
