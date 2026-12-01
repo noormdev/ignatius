@@ -65,7 +65,7 @@ function feedbackCountLabel(feedback: Feedback[]): string | null {
 
 /** A Comment button with the count of open feedback on `target`; its popover lists that feedback and, live, takes a new comment.
  *  Renders nothing in a static export when there is no feedback to show. */
-export function CommentButton({ target, className }: { target: FeedbackTarget; className?: string }) {
+export function CommentButton({ target }: { target: FeedbackTarget }) {
   const { live, feedback, refresh } = useReviewActions();
   const popover = useFixedPopover();
   const here = feedbackOn(feedback, target);
@@ -81,7 +81,7 @@ export function CommentButton({ target, className }: { target: FeedbackTarget; c
   }
 
   return (
-    <span className={`change-badge-anchor ${className ?? ''}`} ref={popover.rootRef}>
+    <span className="change-badge-anchor" ref={popover.rootRef}>
       <button
         type="button"
         className={`review-btn review-btn--small comment-button${here.length > 0 ? ' comment-button--has' : ''}`}

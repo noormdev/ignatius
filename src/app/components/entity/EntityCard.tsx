@@ -9,6 +9,7 @@ import { ExamplesAccordion } from './ExamplesAccordion';
 import { ProcessesTable } from '../process/ProcessesTable';
 import { ChangeBadge } from '../changes/ChangeBadge';
 import { CommentButton } from '../changes/FeedbackControls';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import type { EntityChanges } from '../../logic/change-marks';
 
 export function EntityCard({
@@ -39,8 +40,13 @@ export function EntityCard({
   onScrollToProcess?: (processId: string) => void;
   changes?: EntityChanges;
 }) {
-  const pkList = node.pk.join(', ');
-  const pkLabel = node.pk.length > 0 ? <span className="dict-pk-label">PK: <code>{pkList}</code></span> : null;
+  const pkLabel = node.pk.length > 0 ? (
+    <span className="dict-pk-label">
+      PK: {node.pk.map((name, i) => (
+        <span key={name}>{i > 0 && ', '}<code>{name}</code><CopySchemaName name={name} kind="column" /></span>
+      ))}
+    </span>
+  ) : null;
 
   const isBasetypeOf = basetypeCluster;
   const isSubtypeOf = memberCluster;
@@ -51,9 +57,13 @@ export function EntityCard({
       id={`entity-${node.id}`}
     >
       <div className="dict-entity-header">
-        <h2>{node.id}</h2>
-        <ChangeBadge mark={changes?.mark} changes={changes} />
-        <CommentButton target={{ entity: node.id }} />
+        <div className="schema-name-heading">
+          <h2>{node.id}</h2>
+          <CopySchemaName name={node.id} kind="table">
+            <ChangeBadge mark={changes?.mark} changes={changes} />
+            <CommentButton target={{ entity: node.id }} />
+          </CopySchemaName>
+        </div>
         <ClassificationBadge cls={node.classification} />
         {isBasetypeOf && (
           <span
@@ -75,6 +85,7 @@ export function EntityCard({
             >
               {isSubtypeOf.basetype}
             </a>
+            <CopySchemaName name={isSubtypeOf.basetype} kind="table" />
           </span>
         )}
         {pkLabel}
@@ -102,6 +113,7 @@ export function EntityCard({
             <span key={m}>
               {i > 0 ? ', ' : ''}
               <a href={`#entity-${m}`} onClick={e => { e.preventDefault(); onNavigate(m); }}>{m}</a>
+              <CopySchemaName name={m} kind="table" />
             </span>
           ))}
         </p>

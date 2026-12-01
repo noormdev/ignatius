@@ -20,12 +20,12 @@ export interface SearchBarProps {
   /** Match count for the "n of N" readout. null hides the readout (no active term). */
   matchCount: number | null;
   totalCount: number;
-  /** Enter key — the caller decides what "next" means (Graph cycles matches; Flows opens the first result row). */
-  onEnter: () => void;
+  /** Enter key — passes the current input, even when its debounced commit has not rendered yet. */
+  onEnter: (input: string) => void;
   placeholder: string;
   ariaLabel: string;
   className?: string;
-  /** Results slot — unused by the Graph bar (CP2); the Flows bar (CP3) renders its dropdown here. */
+  /** Extra content below the input, such as search results or the selected table. */
   children?: ReactNode;
 }
 
@@ -96,10 +96,8 @@ export const SearchBar = forwardRef<SearchBarHandle, SearchBarProps>(
 
     function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
       if (e.key === 'Enter') {
-        // Flush any pending debounce first so cycling always operates on the
-        // term actually shown in the input, not a stale committed value.
         if (debounceRef.current !== null) commit(input);
-        onEnter();
+        onEnter(input);
       } else if (e.key === 'Escape') {
         setInput('');
         commit('');

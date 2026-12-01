@@ -32,6 +32,7 @@
  */
 
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { CopySchemaName } from '../app/components/ui/CopySchemaName';
 import { buildFlowData, processNodeSize, PROC_LINE_H, normalizeEdgeData, resolveChipLines, stackNodeSize, stackRowLayout, STACK_ROW_PEEK_GAP, STORE_ROW_H, STORE_CAP_W, STORE_STROKE_W, storeBodyWidth, storeCapLabel, measureText, CHIP_LINE_H, CHIP_PAD_Y, chipHeight } from './flow-layout';
 import { computeFitScale } from './zoom-scale';
 import type { FlowDiagram, FlowEdge as FlowEdgeModel } from '../flows/flow-parse';
@@ -808,10 +809,31 @@ function ExternalNode({ label, pos, c, kindColors, onOpenDoc }: {
   );
 }
 
+type CopyViewport = { left: number; right: number };
+
+function FlowStoreCopy({ name, left, right, y, pixelsPerUnit, copyViewport }: {
+  name: string; left: number; right: number; y: number; pixelsPerUnit: number; copyViewport: CopyViewport;
+}) {
+  const px = 1 / pixelsPerUnit;
+  const x = left - 19 * px >= copyViewport.left ? left - 19 * px
+    : right + 19 * px <= copyViewport.right ? right - px
+    : Math.max(left, copyViewport.left);
+  return (
+    <g className="flow-schema-copy" transform={`translate(${x},${y - 10 * px}) scale(${px})`}>
+      <foreignObject width={20} height={20}>
+        <CopySchemaName name={name} kind="table" />
+      </foreignObject>
+    </g>
+  );
+}
+
 function StoreNode({
-  storeKind, storeNum, storeName, pos, duplicated, c, kindColors, onOpenDoc,
+  storeKind, storeNum, storeName, tableName, pixelsPerUnit, copyViewport, pos, duplicated, c, kindColors, onOpenDoc,
 }: {
   storeKind: FlowStoreKind; storeNum: number; storeName: string; pos: NodePos; duplicated: boolean; c: FlowPalette;
+  tableName?: string;
+  pixelsPerUnit: number;
+  copyViewport: CopyViewport;
   /** Kind-specific colors for this store. */
   kindColors?: FlowKindEntry;
   onOpenDoc?: () => void;
@@ -829,7 +851,7 @@ function StoreNode({
   const textFill = kindColors ? kindColors.fg : c.storeText;
 
   return (
-    <g data-node-type="store" style={{ cursor: 'move' }}>
+    <g data-node-type="store" className={tableName ? 'flow-schema-name' : undefined} style={{ cursor: 'move' }}>
       <rect x={bodyX} y={y} width={bodyW} height={STORE_H} fill={fill} />
       <rect x={x} y={y} width={STORE_CAP_W} height={STORE_H}
         fill={fill} stroke={stroke} strokeWidth={strokeW} />
@@ -867,6 +889,7 @@ function StoreNode({
           STORE_INFO_PAD), vertically centred — on the store's own fill so the
           click always lands, and visibly part of the container. */}
       <InfoBadge cx={rightX - INFO_R - 4} cy={pos.y} color={stroke} c={c} onOpen={onOpenDoc} />
+      {tableName && <FlowStoreCopy name={tableName} left={x} right={rightX} y={pos.y} pixelsPerUnit={pixelsPerUnit} copyViewport={copyViewport} />}
     </g>
   );
 }
@@ -893,9 +916,11 @@ const PEEK_MID_OFFSET = STACK_ROW_PEEK_GAP / 2;
  * into the next.
  */
 function StackNode({
-  node, pos, c, kindPalette, onOpenDoc, suppressDuplicateMarker = false,
+  node, pos, c, kindPalette, onOpenDoc, suppressDuplicateMarker = false, pixelsPerUnit, copyViewport,
 }: {
   node: StackNodeData; pos: NodePos; c: FlowPalette;
+  pixelsPerUnit: number;
+  copyViewport: CopyViewport;
   /** Full palette: every visible row resolves its own store kind independently. */
   kindPalette?: Record<FlowKindKey, FlowKindEntry>;
   onOpenDoc?: () => void;
@@ -995,9 +1020,11 @@ function StackNode({
         const bodyLabel = row.kind === 'store' ? row.displayName : `${row.label} (${row.count})`;
         const duplicated = !suppressDuplicateMarker && row.kind === 'store' && (membersById.get(row.storeId)?.duplicated ?? false);
         const { stroke, text } = colorsForRow(row);
+        const tableName = row.kind === 'store' && row.storeKind === 'db' ? row.storeId.slice('db:'.length) : undefined;
 
         return (
-          <g key={i} data-flow-store-row={row.kind === 'store' ? row.storeId : undefined}>
+          <g key={i} className={tableName ? 'flow-schema-name' : undefined} data-flow-store-row={row.kind === 'store' ? row.storeId : undefined}>
+            {tableName && <rect x={x} y={rowY} width={w} height={STORE_ROW_H} fill="transparent" />}
             {duplicated && (
               <rect
                 data-ignatius="dup-marker"
@@ -1012,6 +1039,7 @@ function StackNode({
             <text x={bodyX + 6} y={rowMidY} fill={text} fontSize={11.5} textAnchor="start">
               {bodyLabel}
             </text>
+            {tableName && <FlowStoreCopy name={tableName} left={x} right={rightX} y={rowMidY - 4} pixelsPerUnit={pixelsPerUnit} copyViewport={copyViewport} />}
           </g>
         );
       })}
@@ -1512,24 +1540,22 @@ export function FlowDiagramSvg({
     return computeFitScale({ w: vbW, h: vbH }, { width: rect.width, height: rect.height });
   }, [vbW, vbH]);
 
-  // Notify the app-level ZoomControl readout whenever scale changes.
-  // This fires on wheel, pinch, button-driven zoom, and reset.
+  const [fitScale, setFitScale] = useState(1);
+  const pixelsPerUnit = scale * fitScale;
+  const copyViewport = { left: (vbX - tx) / scale, right: (vbX + vbW - tx) / scale };
   useEffect(() => {
-    onZoomChange?.(scale, currentFitScale());
-  }, [scale, onZoomChange, currentFitScale]);
-
-  // Re-report the readout on container resize: fitScale changes even when the
-  // internal scale does not (e.g. window/panel resize), so the true percent and
-  // the percent→scale inverse used by setPercent stay correct.
-  useEffect(() => {
+    const measure = () => setFitScale(currentFitScale() || 1);
+    measure();
     const el = svgRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      onZoomChange?.(scaleRef.current, currentFitScale());
-    });
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => { ro.disconnect(); };
-  }, [onZoomChange, currentFitScale]);
+    return () => ro.disconnect();
+  }, [currentFitScale]);
+
+  useEffect(() => {
+    onZoomChange?.(scale, fitScale);
+  }, [scale, fitScale, onZoomChange]);
 
   // ── Pinch-zoom page-zoom guard (viewer-ux-polish #4) ──────────────────────
   // Trackpad pinch arrives as a wheel event with ctrlKey===true. The browser's
@@ -2249,6 +2275,9 @@ export function FlowDiagramSvg({
                   storeKind={storeKind}
                   storeNum={num}
                   storeName={displayLabel}
+                  tableName={storeKind === 'db' ? slugName : undefined}
+                  pixelsPerUnit={pixelsPerUnit}
+                  copyViewport={copyViewport}
                   pos={pos}
                   duplicated={!suppressDuplicateMarker && (node.duplicated ?? false)}
                   c={c}
@@ -2289,6 +2318,8 @@ export function FlowDiagramSvg({
                   c={c}
                   kindPalette={kindPalette}
                   onOpenDoc={openStack}
+                  pixelsPerUnit={pixelsPerUnit}
+                  copyViewport={copyViewport}
                   suppressDuplicateMarker={suppressDuplicateMarker}
                 />
               </g>

@@ -31,6 +31,7 @@ import type { NodeDialogListener } from '../../logic/doc-resolver';
 import type { FlowDocResult } from '../../logic/doc-resolver';
 import { SpotlightOverlay } from '../../components/entity/SpotlightOverlay';
 import { EntityCard } from '../../components/entity/EntityCard';
+import { CopySchemaName } from '../../components/ui/CopySchemaName';
 import { GridCard } from '../../components/entity/GridCard';
 import { ProcessGridCard, ExternalGridCard, StoreGridCard } from '../../components/entity/FlowNodeGridCard';
 import { ExternalCard } from '../../components/flow-node/ExternalCard';
@@ -1047,14 +1048,16 @@ const DictionaryView = forwardRef<DictionaryViewHandle, DictionaryViewProps>(
               <div key={key} className="dict-nav-group">
                 <div className="dict-nav-group-label" style={{ color: cfg.color }}>{cfg.label}</div>
                 {visibleNodes.map(n => (
-                  <a
-                    key={n.id}
-                    className={`dict-nav-link${stIds[n.id] ? ' dict-nav-subtype' : ''}`}
-                    href={`#entity-${n.id}`}
-                    onClick={e => { e.preventDefault(); scrollToEntity(n.id); }}
-                  >
-                    {n.id}
-                  </a>
+                  <div key={n.id} className="dict-nav-table">
+                    <a
+                      className={`dict-nav-link${stIds[n.id] ? ' dict-nav-subtype' : ''}`}
+                      href={`#entity-${n.id}`}
+                      onClick={e => { e.preventDefault(); scrollToEntity(n.id); }}
+                    >
+                      {n.id}
+                    </a>
+                    <CopySchemaName name={n.id} kind="table" />
+                  </div>
                 ))}
               </div>
             );
@@ -1537,7 +1540,7 @@ const DictionaryView = forwardRef<DictionaryViewHandle, DictionaryViewProps>(
             {/* Missing entity placeholders */}
             {[...missingTargets].map(id => (
               <section key={id} id={`missing-${id}`} className="dict-missing-section">
-                <h2>{id} (omitted)</h2>
+                <div className="schema-name-heading"><h2>{id} (omitted)</h2><CopySchemaName name={id} kind="table" /></div>
                 <p>This entity was referenced but does not exist in the model.</p>
               </section>
             ))}

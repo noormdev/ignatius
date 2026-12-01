@@ -179,8 +179,21 @@ try {
     for (let node: Element | null = el; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
     return opacity;
   };
+  const removedHeading = removed.locator('.dict-entity-header .schema-name-heading');
+  const removedDot = await removedHeading.evaluate(el => {
+    const probe = document.createElement('span');
+    probe.style.background = 'var(--change-unexplained)';
+    el.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return { color: getComputedStyle(el, '::after').backgroundColor, expected };
+  });
+  assert(removedDot.expected !== 'rgba(0, 0, 0, 0)' && removedDot.color === removedDot.expected,
+    'SC8: the unnoted removed entity\'s name carries the unexplained red dot at rest', JSON.stringify(removedDot));
+  await removedHeading.hover();
+  await removedHeading.locator('.schema-copy').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => undefined))));
   const badgeOpacity = await removed.locator('.change-badge').evaluate(effectiveOpacity);
-  assert(badgeOpacity === 1, 'SC8: the removed badge renders at full opacity inside its dimmed card', String(badgeOpacity));
+  assert(badgeOpacity === 1, 'SC8: the removed badge opens at full opacity inside its dimmed card', String(badgeOpacity));
   const cardBodyOpacity = await removed.locator('.dict-entity-header h2').evaluate(effectiveOpacity);
   assert(cardBodyOpacity < 1, 'SC8: the rest of the removed card stays dimmed', String(cardBodyOpacity));
   const frame = await removed.evaluate(el => {

@@ -72,13 +72,18 @@ try {
   const badge = page.locator('#entity-Person .dict-entity-header .change-badge--button');
   await badge.waitFor({ timeout: 15_000 });
   await badge.scrollIntoViewIfNeeded();
+  await page.locator('#entity-Person .dict-entity-header .schema-name-heading').hover();
   await badge.click();
   const changePopover = page.locator('[data-ignatius="change-popover"]');
   await changePopover.waitFor({ timeout: 5_000 });
   assert((await changePopover.innerText()).includes('Not yet.'), 'FAIL: the export popover shows the rejection reason');
   assert(await changePopover.locator('[data-action]').count() === 0 && await changePopover.locator('textarea').count() === 0, 'FAIL: the export change popover has no buttons or textarea');
   await page.keyboard.press('Escape');
-  await page.locator('#entity-Person [data-ignatius="comment-button"]').first().click();
+  const personHeading = page.locator('#entity-Person .schema-name-heading');
+  assert((await personHeading.evaluate(el => getComputedStyle(el, '::after').boxShadow)).includes('10px 0px 0px'),
+    'FAIL: a changed heading with comments shows the comment dot beside its change dot at rest');
+  await personHeading.hover();
+  await personHeading.locator('[data-ignatius="comment-button"]').click();
   const feedbackPopover = page.locator('[data-ignatius="feedback-popover"]');
   await feedbackPopover.waitFor({ timeout: 5_000 });
   assert((await feedbackPopover.innerText()).includes('Is nickname optional?'), 'FAIL: the export comment popover lists the comment');

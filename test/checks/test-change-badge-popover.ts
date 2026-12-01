@@ -75,7 +75,9 @@ try {
 
   await page.goto(`${BASE}/#entity=Person`);
   const badge = page.locator('.modal .change-badge--button');
+  const heading = page.locator('.modal .schema-name-heading');
   await badge.waitFor({ timeout: 15_000 });
+  await heading.hover();
   await badge.click();
   await popover.waitFor({ timeout: 5_000 });
   const explained = await popover.innerText();
@@ -100,6 +102,7 @@ try {
   await page.goto(`${BASE}/#entity=Business`);
   await page.reload();
   await badge.waitFor({ timeout: 15_000 });
+  await heading.hover();
   await badge.click();
   await popover.waitFor({ timeout: 5_000 });
   const unexplained = await popover.innerText();
@@ -141,6 +144,7 @@ try {
     scroller?.scrollBy(0, rect.bottom - (window.innerHeight - 24));
   });
   await page.waitForTimeout(300);
+  await page.locator('#entity-Person .dict-entity-header .schema-name-heading').hover();
   await dictBadge.click();
   await popover.waitFor({ timeout: 5_000 });
   const placed = await popover.evaluate(el => {

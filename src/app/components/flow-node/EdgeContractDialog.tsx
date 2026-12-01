@@ -9,6 +9,7 @@ import type { Model } from '../../../model/parse';
 import { normalizeEdgeData } from '../../../flow-view/flow-layout';
 import { hexToRgba } from '../../logic/color';
 import { Modal } from '../ui/Modal';
+import { CopySchemaName } from '../ui/CopySchemaName';
 
 /** One row of the CONTRACT table: a store's column, its entity type, and its
  *  group badge (absent for a store with no `group:`). */
@@ -101,11 +102,16 @@ export function EdgeContractDialog({ edges, sourceLabel, targetLabel, entityMode
   const storeSideLabel = first.from.kind !== 'proc' ? sourceLabel : targetLabel;
   const commonLabel = edges.every(e => e.label === first.label) ? first.label : undefined;
   const title = commonLabel ?? storeSideLabel;
+  const singleTable = edges.length === 1 && storeEndpointOf(first).kind === 'db' ? storeEndpointOf(first).name : undefined;
   const names = [...new Set(edges.map(dataflowName))];
   const relabeled = edges.length === 1 ? baselineOf(first, review) : undefined;
   const route = (
     <div className="modal-badges">
-      <span className="pk-label">{sourceLabel} → {targetLabel}</span>
+      <span className="pk-label">
+        {first.from.kind === 'db' && singleTable ? <span className="schema-name">{sourceLabel}<CopySchemaName name={singleTable} kind="table" /></span> : sourceLabel}
+        {' → '}
+        {first.to.kind === 'db' && singleTable ? <span className="schema-name">{targetLabel}<CopySchemaName name={singleTable} kind="table" /></span> : targetLabel}
+      </span>
       {review && names.length === 1 && <ArrowControls names={names} review={review} />}
       {relabeled && relabeled.label !== first.label && (
         <span className="arrow-was" data-ignatius="arrow-was">was “{relabeled.label ?? normalizeEdgeData(relabeled.data).join(', ')}”</span>
@@ -173,7 +179,12 @@ export function EdgeContractDialog({ edges, sourceLabel, targetLabel, entityMode
   const firstRowOfStore = new Set(rows.flatMap((row, i) => (i === 0 || rows[i - 1]?.storeId !== row.storeId ? [i] : [])));
 
   return (
-    <Modal title={title} onClose={onClose} headerExtra={route}>
+    <Modal
+      title={title}
+      titleAction={commonLabel === undefined && singleTable ? <CopySchemaName name={singleTable} kind="table" /> : undefined}
+      onClose={onClose}
+      headerExtra={route}
+    >
       <div className="doc-section">
         <h2>Contract</h2>
         <div className="flow-table-wrap">
@@ -195,17 +206,22 @@ export function EdgeContractDialog({ edges, sourceLabel, targetLabel, entityMode
                     )}
                   </td>
                   <td>
-                    <a
-                      href={`#entity-${row.storeId}`}
-                      className="entity-link"
-                      data-entity={row.storeId}
-                      onClick={e => { e.preventDefault(); onOpenEntity(`${row.storeKind}:${row.storeId}`); }}
-                    >
-                      {row.storeId.replace(/_/g, ' ')}
-                    </a>
+                    <span className={row.storeKind === 'db' ? 'schema-name' : undefined}>
+                      <a
+                        href={`#entity-${row.storeId}`}
+                        className="entity-link"
+                        data-entity={row.storeId}
+                        onClick={e => { e.preventDefault(); onOpenEntity(`${row.storeKind}:${row.storeId}`); }}
+                      >
+                        {row.storeId.replace(/_/g, ' ')}
+                      </a>
+                      {row.storeKind === 'db' && <CopySchemaName name={row.storeId} kind="table" />}
+                    </span>
                     {firstRowOfStore.has(i) && storeControls(row.storeId)}
                   </td>
-                  <td><code>{row.column}</code></td>
+                  <td>{row.storeKind === 'db' ? (
+                    <span className="schema-name"><code>{row.column}</code><CopySchemaName name={row.column} kind="column" /></span>
+                  ) : <code>{row.column}</code>}</td>
                   <td>{row.type}</td>
                 </tr>
               ))}

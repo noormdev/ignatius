@@ -2,6 +2,7 @@ import type { ModelNode } from '../../../model/parse';
 import type { ReviewedItem } from '../../../model/change-review';
 import type { FlowDiagram } from '../../../flows/flow-parse';
 import { ExampleCell } from '../ui/ExampleCell';
+import { CopySchemaName } from '../ui/CopySchemaName';
 import { useSettings } from '../../hooks/useSettings';
 import { changeRowClass, exampleChanges, type EntityChanges, type ExplainedChanges } from '../../logic/change-marks';
 import { ChangeBadge } from '../changes/ChangeBadge';
@@ -92,7 +93,7 @@ export function ExamplesAccordion({ node, variant = 'modal', changes }: { node: 
         <div className="dict-examples-table-wrap">
           <table className="dict-examples-table">
             <thead>
-              <tr>{headers.map(h => <th key={h}><code>{h}</code></th>)}</tr>
+              <tr>{headers.map(h => <th key={h}><span className="schema-name"><code>{h}</code><CopySchemaName name={h} kind="column" /></span></th>)}</tr>
             </thead>
             <tbody>
               {examples.map((row, i) => (
@@ -119,7 +120,7 @@ export function ExamplesAccordion({ node, variant = 'modal', changes }: { node: 
         <table>
           <thead>
             <tr>
-              {headers.map(h => <th key={h}>{h}</th>)}
+              {headers.map(h => <th key={h}><span className="schema-name">{h}<CopySchemaName name={h} kind="column" /></span></th>)}
             </tr>
           </thead>
           <tbody>

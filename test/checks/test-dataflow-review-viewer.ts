@@ -204,6 +204,10 @@ try {
   await modal.waitFor({ state: 'detached', timeout: 5_000 });
   await openContract('gateway response', 'Collect Payment →');
   assert(await modal.locator('h2', { hasText: 'Contract' }).count() === 1, 'a mixed stack edge led by a cache store shows the contract table');
+  const cacheRow = modal.locator('tr', { hasText: 'session-cache' }).first();
+  assert(await cacheRow.getByRole('button', { name: /^Copy (table|column) name:/ }).count() === 0
+    && await modal.getByRole('button', { name: /^Copy column name:/ }).count() > 0,
+    'the mixed contract offers schema copy buttons for database columns, not cache data');
   const cacheArrow = modal.locator('tr', { hasText: 'session-cache' }).first().locator('[data-ignatius="arrow-review"]');
   assert(await cacheArrow.locator('.change-badge--button').count() === 1 && await cacheArrow.locator('[data-ignatius="comment-button"]').count() === 1,
     'a mixed stack edge led by a cache store gives that arrow a change tag and a comment button');
@@ -228,6 +232,13 @@ try {
     document.querySelector(selector)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
   }, 'g[data-token="proc:Collect-Payment"] g[data-ignatius="flow-info"]');
   await modal.waitFor({ timeout: 5_000 });
+  const exampleBlocks = modal.locator('.flow-process-examples details');
+  const databaseExample = exampleBlocks.filter({ hasText: 'db:PaymentMethod' });
+  const externalExample = exampleBlocks.filter({ hasText: 'ext:Customer' }).first();
+  assert(await databaseExample.getByRole('button', { name: 'Copy table name: PaymentMethod', exact: true }).count() === 1
+    && await databaseExample.getByRole('button', { name: 'Copy column name: payment_method_id', exact: true }).count() === 1
+    && await externalExample.getByRole('button', { name: /^Copy (table|column) name:/ }).count() === 0,
+    'process examples offer schema copy for database examples, not external payloads');
   const processRow = modal.locator('.flow-process-examples tr.change-row--changed');
   assert(await processRow.count() === 1 && (await processRow.innerText()).includes('249') && await processRow.locator('.change-tag--button').count() === 1,
     'the changed process example row is tinted and tagged');
