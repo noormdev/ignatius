@@ -48,7 +48,6 @@ import type { EntityError, GlobalError } from '../../../model/validate';
 import type { ModelIndex } from '../../../model/model-index';
 import type { ChangeReview } from '../../../model/change-review';
 import { addMark, entityChanges, type ChangeMark } from '../../logic/change-marks';
-import { CopySchemaName } from '../../components/ui/CopySchemaName';
 
 /**
  * Class + id prefix for the ephemeral dotted "inferred-upstream" edges drawn on
@@ -246,7 +245,6 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
     const cyRef = useRef<cytoscape.Core | null>(null);
     const svgRef = useRef<SVGSVGElement | null>(null);
     const navRef = useRef<NavigatorInstance | null>(null);
-    const [copyLabel, setCopyLabel] = useState<{ name: string; x: number; y: number } | null>(null);
 
     // Ref mirrors so closures always see live values without deps churn.
     const themeModeRef = useRef<'dark' | 'light'>(themeMode);
@@ -1292,7 +1290,6 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
 
       function setSelectMode(on: boolean): void {
         selectMode = on;
-        if (on) setCopyLabel(null);
         // Panning off makes a plain background drag draw a selection box;
         // additive makes a click toggle a node in or out of the selection.
         cy.userPanningEnabled(!on);
@@ -1776,7 +1773,6 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
         // affordance (see showHover).
         // Select mode: a click toggles the node in the selection instead.
         if (selectMode) return;
-        setCopyLabel(null);
         hoveredNodeIdRef.current = null;
         graphHover.applyNow(null);
         clearInheritedEdges();
@@ -2041,27 +2037,12 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
         hoveredNodeIdRef.current = id;
         shiftHeld = evt.originalEvent?.shiftKey === true;
         graphHover.set(id);
-        const panel = containerRef.current;
-        if (!panel || selectMode || evt.target.isParent()) return;
-        const { x, y } = evt.target.renderedPosition();
-        const halfWidth = evt.target.renderedOuterWidth() / 2;
-        // Overlap the node's hit area, not Cytoscape's larger painted selection bounds.
-        const leftEdge = x - halfWidth;
-        const left = leftEdge >= 17 ? leftEdge - 17 : Math.min(panel.clientWidth - 20, x + halfWidth - 3);
-        setCopyLabel({
-          name: id,
-          x: Math.max(0, left),
-          y: Math.max(0, Math.min(panel.clientHeight - 20, y - 10)),
-        });
       });
 
       cy.on('mouseout', 'node', (evt) => {
         if (hoveredNodeIdRef.current === evt.target.id()) hoveredNodeIdRef.current = null;
         graphHover.set(null);
-        setCopyLabel(null);
       });
-
-      cy.on('viewport drag', () => setCopyLabel(null));
 
       // Cytoscape only synthesises a node `mouseout` from mousemoves on its own
       // canvas — a pointer that EXITS the canvas from on top of a node (into
@@ -2069,11 +2050,9 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
       // hover fade stuck permanently. Clear hover state at the DOM boundary:
       // leaving the graph container ends the hover; a shift+click-pinned
       // selection re-applies its tiers instead (the pin must survive).
-      const onGraphMouseLeave = (event: MouseEvent) => {
+      const onGraphMouseLeave = () => {
         hoveredNodeIdRef.current = null;
         graphHover.set(null);
-        const target = event.relatedTarget;
-        if (!(target instanceof Element && target.closest('.graph-schema-copy'))) setCopyLabel(null);
       };
       containerRef.current.addEventListener('mouseleave', onGraphMouseLeave);
 
@@ -2095,7 +2074,6 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
         if (writeTimer !== null) clearTimeout(writeTimer);
         if (saveTimer !== null) clearTimeout(saveTimer);
         graphHover.cancel();
-        setCopyLabel(null);
         window.removeEventListener('hashchange', onHashChange);
         wheelContainer?.removeEventListener('wheel', blockPageZoom);
         document.removeEventListener('keydown', onShiftKeyDown);
@@ -2137,10 +2115,7 @@ export const GraphView = forwardRef<GraphViewHandle, GraphViewProps>(
     // Note: themeMode intentionally excluded — retheme is handled by the shell calling handle.retheme().
     // onSelectEntity, onDeselectEntity, onZoomPercentChange, onCyReadyChange, onCyInitError are stable callbacks.
 
-    return isActive && copyLabel ? (
-      <div className="graph-schema-copy" style={{ left: copyLabel.x, top: copyLabel.y }} onMouseLeave={() => setCopyLabel(null)}>
-        <CopySchemaName key={copyLabel.name} name={copyLabel.name} kind="table" />
-      </div>
-    ) : null;
+    // GraphView renders nothing — the cy canvas is mounted imperatively into containerRef.
+    return null;
   },
 );
