@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.27.0](https://github.com/noormdev/ignatius/compare/v0.26.0...v0.27.0) (2026-12-01)
+
+
+### Features
+
+* **review:** add item-level model review ([#61](https://github.com/noormdev/ignatius/issues/61)) ([73cc31a](https://github.com/noormdev/ignatius/commit/73cc31a446478a56cc1c0dac8178d58fb354c9b0))
+* **viewer:** name toolbar with copy, change, and comment actions ([#63](https://github.com/noormdev/ignatius/issues/63)) ([9e7b186](https://github.com/noormdev/ignatius/commit/9e7b18601412a2f5a7dcbeda7b2eeceffcf38b63))
+
 ## [0.26.0](https://github.com/noormdev/ignatius/compare/v0.25.0...v0.26.0) (2026-11-04)
 
 
