@@ -789,7 +789,7 @@ export function App() {
     let revealed: Element | null = null;
     function revealOnTouch(event: PointerEvent) {
       const next = event.pointerType === 'touch' && event.target instanceof Element
-        ? event.target.closest(':not(.graph-schema-copy, foreignObject):has(> .schema-copy)')
+        ? event.target.closest(':has(> .schema-copy)')
         : null;
       if (next === revealed) return;
       revealed?.removeAttribute('data-copy-revealed');

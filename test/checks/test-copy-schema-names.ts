@@ -164,20 +164,14 @@ try {
       const panel = document.querySelector('.graph-panel')?.getBoundingClientRect();
       if (!node?.nonempty() || !panel) return false;
       const box = node.renderedBoundingBox({ includeLabels: false });
-      if (box.x1 < 1 || box.y1 < 100 || box.x2 > panel.width - 21 || box.y2 > panel.height - 40) return false;
+      if (box.x1 < 1 || box.y1 < 100 || box.x2 > panel.width - 1 || box.y2 > panel.height - 40) return false;
       return { x: panel.left + (box.x1 + box.x2) / 2, y: panel.top + (box.y1 + box.y2) / 2 };
     }, table);
-    // waitForFunction resolves only once the callback returns the truthy position.
     const { x, y } = (await position.jsonValue()) as { x: number; y: number };
     await page.mouse.move(x, y);
-    const graphCopy = page.locator('.graph-schema-copy').getByRole('button', { name: `Copy table name: ${table}`, exact: true });
-    await graphCopy.waitFor();
-    const target = (await graphCopy.boundingBox())!;
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 20 });
-    assert.ok(await graphCopy.isVisible(), 'the graph copy target stays visible as the pointer moves to it');
-    if (shots) await page.screenshot({ path: join(shots, 'graph-node-copy.png') });
-    await copy(page, graphCopy, table);
-    assert.equal(await page.getByRole('dialog').count(), 0, 'copying a node does not open its dialog');
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByRole('button', { name: `Copy table name: ${table}`, exact: true }).count(), 0,
+      'hovering a graph node shows no copy button');
 
     const graphSearch = page.getByRole('searchbox', { name: 'Search graph' });
     await graphSearch.fill(table);
@@ -230,32 +224,20 @@ try {
 
     await page.goto(`${base}/#view=flow&dfd=order-to-cash&flowview=connected&collapse=stores`);
     const store = page.locator('g[data-token="db:SalesInvoice"] g[data-node-type="store"]').first();
-    const zoom = page.getByRole('button', { name: /Current zoom/ });
-    await zoom.click();
-    const zoomInput = page.getByRole('textbox', { name: 'Zoom percent' });
-    await zoomInput.fill('20');
-    await zoomInput.press('Enter');
-    const storeCopy = store.getByRole('button', { name: 'Copy table name: SalesInvoice', exact: true });
     await store.locator(':scope > text').nth(1).hover();
-    const storeTarget = (await storeCopy.boundingBox())!;
-    assert.ok(storeTarget.width >= 19, 'the SVG copy target stays usable at 20% zoom');
-    await page.mouse.move(storeTarget.x + storeTarget.width / 2, storeTarget.y + storeTarget.height / 2, { steps: 12 });
-    assert.equal(await storeCopy.evaluate(el => getComputedStyle(el.closest('.flow-schema-copy')!).opacity), '1');
-    await copy(page, storeCopy, 'SalesInvoice');
-    assert.equal(await page.getByRole('dialog').count(), 0, 'copying a store does not open its dialog');
+    assert.equal(await page.getByRole('button', { name: 'Copy table name: SalesInvoice', exact: true }).count(), 0,
+      'hovering a flow store shows no copy button');
     await store.locator('[data-ignatius="flow-info"]').click();
     const storeDetail = page.getByRole('dialog', { name: 'SalesInvoice', exact: true });
     await storeDetail.waitFor();
     await assertTableCopiesClear(storeDetail);
     await page.keyboard.press('Escape');
     await storeDetail.waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: 'Fit to screen' }).click();
 
     await page.goto(`${base}/#view=flow&dfd=order-to-cash&flowview=per-process&collapse=stores`);
-    const stack = page.locator('g[data-flow-store-row="db:Payment"]').first();
-    await stack.locator(':scope > rect[fill="transparent"]').hover({ position: { x: 8, y: 8 } });
-    await copy(page, stack.getByRole('button', { name: 'Copy table name: Payment', exact: true }), 'Payment');
-    assert.equal(await page.getByRole('dialog').count(), 0, 'copying a stack row does not open its dialog');
+    await page.locator('g[data-flow-store-row="db:Payment"]').first().hover();
+    assert.equal(await page.getByRole('button', { name: 'Copy table name: Payment', exact: true }).count(), 0,
+      'hovering a flow stack row shows no copy button');
 
     await page.locator('[data-ignatius="flow-chip"]', { hasText: 'sales_invoi' }).first().click();
     const flowContract = page.getByRole('dialog').getByRole('table');
